@@ -54,6 +54,8 @@ class ShipmentListCreateView(generics.ListCreateAPIView):
 
         p = self.request.query_params
         if p.get("status"):
+            if p["status"].upper() not in ShipmentStatus.values:
+                raise ApiError("INVALID_FILTER", f"Statusi '{p['status']}' nuk ekziston.")
             qs = qs.filter(status=p["status"].upper())
         if p.get("city"):
             qs = qs.filter(city__iexact=p["city"])

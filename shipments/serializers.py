@@ -3,7 +3,7 @@ import re
 
 from rest_framework import serializers
 
-from .models import ALLOWED_TRANSITIONS, Shipment, StatusHistory
+from .models import ALLOWED_TRANSITIONS, Shipment, ShipmentStatus, StatusHistory
 
 PHONE_RE = re.compile(r"^\+?[0-9 ]{8,15}$")
 
@@ -69,17 +69,27 @@ class StatusChangeSerializer(serializers.Serializer):
     note = serializers.CharField(required=False, allow_blank=True, default="")
 
 
+class PublicHistorySerializer(serializers.ModelSerializer):
+    """Historiku per klientin. Shenimi automatik i caktimit permban emrin e korrierit
+    ("Assigned to Arben Gashi"), prandaj publikisht zevendesohet me nje tekst te pergjithshem."""
+
+    note = serializers.SerializerMethodField()
+
+    class Meta:
+        model = StatusHistory
+        fields = ["status", "note", "changed_at"]
+
+    def get_note(self, obj):
+        if obj.status == ShipmentStatus.ASSIGNED:
+            return "Assigned to a courier"
+        return obj.note
+
+
 class PublicTrackingSerializer(serializers.ModelSerializer):
     """Per klientin pa login: pa emra, telefona apo adresa te plota."""
 
-    history = serializers.SerializerMethodField()
+    history = PublicHistorySerializer(many=True, read_only=True)
 
     class Meta:
         model = Shipment
         fields = ["tracking_code", "status", "city", "created_at", "history"]
-
-    def get_history(self, obj):
-        return [
-            {"status": h.status, "note": h.note, "changed_at": h.changed_at}
-            for h in obj.history.all()
-        ]
