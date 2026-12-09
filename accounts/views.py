@@ -2,6 +2,7 @@ from rest_framework import generics, status
 from rest_framework.authtoken.models import Token
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from config.exceptions import ApiError
@@ -15,6 +16,9 @@ class LoginView(APIView):
     """POST /api/auth/login  ->  kthen token-in dhe te dhenat e perdoruesit."""
 
     permission_classes = [AllowAny]
+    # Kufizon provat e login-it nga e njejta adrese (mbrojtje nga provimi i password-eve).
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "login"
 
     def post(self, request):
         serializer = LoginSerializer(data=request.data)

@@ -33,6 +33,7 @@ DEFAULT_ERRORS = {
     403: ("PERMISSION_DENIED", "Nuk keni te drejte per kete veprim."),
     404: ("NOT_FOUND", "Resursi nuk ekziston."),
     405: ("METHOD_NOT_ALLOWED", "Kjo metode HTTP nuk lejohet ketu."),
+    429: ("TOO_MANY_ATTEMPTS", "Shume prova. Provoni perseri pas nje minute."),
 }
 
 
