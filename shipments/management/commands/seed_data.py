@@ -68,6 +68,10 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--reset", action="store_true", help="Fshin dergesat ekzistuese")
         parser.add_argument("--count", type=int, default=30)
+        parser.add_argument(
+            "--if-empty", action="store_true",
+            help="Nuk ben asgje nese databaza ka dergesa (per deployment, qe te mos dyfishohen)",
+        )
 
     def make_user(self, username, first, last, role, phone_no=""):
         user, created = User.objects.get_or_create(
@@ -85,6 +89,9 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **opts):
+        if opts["if_empty"] and Shipment.objects.exists():
+            self.stdout.write("Databaza ka te dhena; seed_data nuk u ekzekutua.")
+            return
         random.seed(42)  # te njejtat te dhena sa here qe ekzekutohet
         if opts["reset"]:
             Shipment.objects.all().delete()

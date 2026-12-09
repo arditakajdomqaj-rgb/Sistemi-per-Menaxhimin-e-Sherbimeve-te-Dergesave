@@ -19,3 +19,7 @@ media/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Testet
+.coverage
+htmlcov/

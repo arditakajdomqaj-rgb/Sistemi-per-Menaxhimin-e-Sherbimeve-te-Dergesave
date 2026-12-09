@@ -1,2 +1,7 @@
 Django>=5.0,<6.0
 djangorestframework>=3.15
+
+# Vetem per deployment (Render): serveri, skedaret statike dhe PostgreSQL.
+gunicorn>=22.0
+whitenoise>=6.6
+psycopg[binary]>=3.1

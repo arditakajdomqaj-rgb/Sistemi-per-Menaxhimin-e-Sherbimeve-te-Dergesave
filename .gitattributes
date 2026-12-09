@@ -1,0 +1,2 @@
+# Skriptet shell duhet te kene gjithmone fund-rreshti LF, edhe kur commit-ohen nga Windows.
+*.sh text eol=lf
