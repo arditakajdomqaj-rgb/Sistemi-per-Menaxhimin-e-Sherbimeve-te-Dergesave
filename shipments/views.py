@@ -1,5 +1,6 @@
 from datetime import date
 
+from django.db import transaction
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 
@@ -105,6 +106,7 @@ class ShipmentListCreateView(generics.ListCreateAPIView):
         return qs
 
     def create(self, request, *args, **kwargs):
+
         serializer = ShipmentSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
@@ -134,13 +136,27 @@ class ShipmentDetailView(generics.RetrieveUpdateDestroyAPIView):
     http_method_names = ["get", "patch", "delete"]
 
     def get_permissions(self):
+
         if self.request.method in ("PATCH", "DELETE"):
             return [IsAdminRole()]
 
         return [perm() for perm in self.permission_classes]
 
+    @transaction.atomic
+    def update(self, request, *args, **kwargs):
+
+        return super().update(request, *args, **kwargs)
+
     def perform_update(self, serializer):
-        if serializer.instance.status not in (
+
+        # Bllokon dergesen para perditesimit
+        shipment = get_object_or_404(
+            Shipment.objects.select_for_update(),
+            pk=serializer.instance.pk
+        )
+
+        # Kontrollon statusin aktual pas bllokimit
+        if shipment.status not in (
             ShipmentStatus.CREATED,
             ShipmentStatus.ASSIGNED
         ):
@@ -150,12 +166,15 @@ class ShipmentDetailView(generics.RetrieveUpdateDestroyAPIView):
                 status.HTTP_409_CONFLICT,
             )
 
+        serializer.instance = shipment
         serializer.save()
 
+    @transaction.atomic
     def destroy(self, request, *args, **kwargs):
+
         shipment = self.get_object()
 
-        services.cancel_shipment(
+        shipment = services.cancel_shipment(
             shipment,
             request.user,
             request.data.get("note", "")
@@ -169,13 +188,17 @@ class ShipmentAssignView(APIView):
 
     permission_classes = [IsAdminRole]
 
+    @transaction.atomic
     def patch(self, request, pk):
-        shipment = get_object_or_404(Shipment, pk=pk)
+
+        shipment = get_object_or_404(
+            Shipment, pk=pk
+        )
 
         serializer = AssignSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        services.assign_courier(
+        shipment = services.assign_courier(
             shipment,
             serializer.validated_data["courier_id"],
             request.user
@@ -185,19 +208,23 @@ class ShipmentAssignView(APIView):
 
 
 class ShipmentStatusView(APIView):
-    """Ndryshimi i statusit te dergeses."""
+    """Ndryshimi i sigurt i statusit te dergeses."""
 
     permission_classes = [IsAdminOrAssignedCourier]
 
+    @transaction.atomic
     def patch(self, request, pk):
-        shipment = get_object_or_404(Shipment, pk=pk)
+
+        shipment = get_object_or_404(
+            Shipment, pk=pk
+        )
 
         self.check_object_permissions(request, shipment)
 
         serializer = StatusChangeSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        services.change_status(
+        shipment = services.change_status(
             shipment,
             serializer.validated_data["status"].upper(),
             request.user,
@@ -213,11 +240,11 @@ class TrackingView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
 
-    # Kufizimi i kerkesave per mbrojtjen e gjurmimit
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "tracking"
 
     def get(self, request, code):
+
         shipment = Shipment.objects.prefetch_related(
             "history"
         ).filter(
@@ -225,13 +252,16 @@ class TrackingView(APIView):
         ).first()
 
         if shipment is None:
+
             raise ApiError(
                 "SHIPMENT_NOT_FOUND",
                 "Dergesa nuk u gjet.",
                 status.HTTP_404_NOT_FOUND
             )
 
-        return Response(PublicTrackingSerializer(shipment).data)
+        return Response(
+            PublicTrackingSerializer(shipment).data
+        )
 
 
 class StatsView(APIView):
@@ -240,6 +270,7 @@ class StatsView(APIView):
     permission_classes = [IsAdminRole]
 
     def get(self, request):
+
         by_status = dict(
             Shipment.objects.values_list("status")
             .annotate(n=Count("id"))
@@ -250,6 +281,7 @@ class StatsView(APIView):
             User.objects.filter(role=User.Role.COURIER)
             .annotate(
                 total=Count("assigned_shipments"),
+
                 delivered=Count(
                     "assigned_shipments",
                     filter=Q(
@@ -261,6 +293,7 @@ class StatsView(APIView):
         )
 
         return Response({
+
             "total": Shipment.objects.count(),
 
             "by_status": {
