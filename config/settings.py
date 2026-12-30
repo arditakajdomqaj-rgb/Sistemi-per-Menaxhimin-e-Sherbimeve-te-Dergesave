@@ -143,13 +143,18 @@ else:
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 LOGIN_URL = "/admin/login/"
+# Siguria e sesionit
+SHIPQUICK_SESSION_SECONDS =  30 * 60
+SESSION_COOKIE_AGE = SHIPQUICK_SESSION_SECONDS
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SAMESITE = "Lax"
 
 # Django REST Framework
 REST_FRAMEWORK = {
     # Token per Postman / frontend, Session per faqen e API-se ne browser.
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework.authentication.TokenAuthentication",
-        "rest_framework.authentication.SessionAuthentication",
+    "rest_framework.authentication.SessionAuthentication",
     ],
     # Si parazgjedhje cdo endpoint kerkon perdorues te kyçur.
     "DEFAULT_PERMISSION_CLASSES": [

@@ -1,11 +1,10 @@
 /*
- * api.js - Sherbimi qe flet me backend-in.
+ * api.js - Sherbimi qe komunikon me backend-in.
  *
- * Te gjitha faqet e therrasin API-n vetem permes ketij skedari.
- * Ketu behen tri gjera ne nje vend te vetem:
- *   1. shtohet token-i ne header-in Authorization,
- *   2. trajtohen gabimet e rrjetit dhe gabimet e API-se,
- *   3. nese token-i nuk vlen me (401), perdoruesi kthehet te login-i.
+ * 1. Autentikimi permes cookie te sesionit.
+ * 2. Mbrojtja CSRF.
+ * 3. Trajtimi i gabimeve te API-se.
+ * 4. Ridrejtimi ne login kur sesioni skadon.
  */
 
 /*
@@ -43,42 +42,71 @@ class ApiError extends Error {
 const Api = {
   BASE: "/api",
 
+    // Lexon cookie per mbrojtjen CSRF
+  getCSRFToken() {
+    const cookie = document.cookie
+      .split(";")
+      .map(value => value.trim())
+      .find(value => value.startsWith("csrftoken="));
+
+    return cookie
+      ? decodeURIComponent(cookie.substring("csrftoken=".length))
+      : "";
+  },
+
   async request(path, { method = "GET", body = null, auth = true } = {}) {
     const headers = { Accept: "application/json" };
-    if (body !== null) headers["Content-Type"] = "application/json";
 
-    const token = Auth.getToken();
-    if (auth && token) headers["Authorization"] = "Token " + token;
+    if (body !== null) {
+      headers["Content-Type"] = "application/json";
+    }
+
+    // Mbrojtja CSRF per kerkesat qe ndryshojne te dhena
+    if (!["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase())) {
+      headers["X-CSRFToken"] = this.getCSRFToken();
+    }
 
     let response;
+
     try {
       response = await fetch(this.BASE + path, {
         method,
         headers,
+        credentials: "same-origin",
         body: body !== null ? JSON.stringify(body) : null,
       });
     } catch (networkError) {
-      // Serveri eshte i ndalur ose nuk ka internet.
-      throw new ApiError("NETWORK_ERROR", ERROR_MESSAGES.NETWORK_ERROR, 0);
+      throw new ApiError(
+        "NETWORK_ERROR",
+        ERROR_MESSAGES.NETWORK_ERROR,
+        0
+      );
     }
 
     const data = await response.json().catch(() => null);
 
     if (!response.ok) {
-      // Token-i ka skaduar ose eshte fshire (logout ne nje skede tjeter).
-      if (response.status === 401 && auth && token) {
+      const code = (data && data.error) || "ERROR";
+
+      // Ridrejtim kur sesioni ka skaduar
+      if (auth && (
+        response.status === 401 ||
+        code === "NOT_AUTHENTICATED"
+      )) {
         Auth.clear();
         window.location.href = "/login?expired=1";
       }
-      // Backend-i kthen gjithmone: { success, error, message, details? }
-      const code = (data && data.error) || "ERROR";
+
       throw new ApiError(
         code,
-        ERROR_MESSAGES[code] || (data && data.message) || "An unexpected error occurred.",
+        ERROR_MESSAGES[code] ||
+        (data && data.message) ||
+        "An unexpected error occurred.",
         response.status,
         data && data.details
       );
     }
+
     return data;
   },
 

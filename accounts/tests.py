@@ -1,123 +1,320 @@
-"""Testet e autentikimit dhe te menaxhimit te korriereve.
+"""Testet e autentikimit dhe menaxhimit te korriereve."""
 
-Ekzekutimi:  python manage.py test
-Cdo test e ka ID-ne e vet (p.sh. T01), e njejta si ne tabelen e Raportit 4.
-"""
+from datetime import timedelta
+
+from django.conf import settings
+from django.contrib.sessions.models import Session
 from django.core.cache import cache
+from django.utils import timezone
+
 from rest_framework.authtoken.models import Token
-from rest_framework.test import APITestCase
+from rest_framework.test import APITestCase, APIClient
 
 from .models import User
+
 
 PASSWORD = "Test1234!"
 
 
 def make_user(username, role, **extra):
-    user = User(username=username, email=f"{username}@test.local", role=role, **extra)
+    user = User(
+        username=username,
+        email=f"{username}@test.local",
+        role=role,
+        **extra
+    )
     user.set_password(PASSWORD)
     user.save()
     return user
 
 
 class LoginTests(APITestCase):
+
     def setUp(self):
-        cache.clear()  # numeruesi i provave te login-it fillon nga zero
-        self.admin = make_user("admin", User.Role.ADMIN, first_name="Ardita", last_name="Admin")
+        cache.clear()
+        self.admin = make_user(
+            "admin",
+            User.Role.ADMIN,
+            first_name="Ardita",
+            last_name="Admin"
+        )
 
     def test_T01_login_me_kredenciale_te_sakta(self):
-        res = self.client.post("/api/auth/login", {"username": "admin", "password": PASSWORD}, format="json")
+        res = self.client.post(
+            "/api/auth/login",
+            {"username": "admin", "password": PASSWORD},
+            format="json"
+        )
+
         self.assertEqual(res.status_code, 200)
-        self.assertIn("token", res.data)
+        self.assertIn("expires_at", res.data)
+        self.assertNotIn("token", res.data)
         self.assertEqual(res.data["user"]["role"], "ADMIN")
         self.assertNotIn("password", res.data["user"])
 
+        self.assertIn(settings.SESSION_COOKIE_NAME, res.cookies)
+
+        cookie = res.cookies[settings.SESSION_COOKIE_NAME]
+        self.assertTrue(cookie["httponly"])
+        self.assertEqual(cookie["samesite"], "Lax")
+
+        self.assertEqual(
+            self.client.get("/api/auth/me").status_code, 200
+        )
+
     def test_T02_login_me_password_te_gabuar(self):
-        res = self.client.post("/api/auth/login", {"username": "admin", "password": "gabim"}, format="json")
+        res = self.client.post(
+            "/api/auth/login",
+            {"username": "admin", "password": "gabim"},
+            format="json"
+        )
+
         self.assertEqual(res.status_code, 401)
         self.assertEqual(res.data["error"], "INVALID_CREDENTIALS")
-        self.assertFalse(Token.objects.exists())  # nuk krijohet token
+        self.assertNotIn(settings.SESSION_COOKIE_NAME, res.cookies)
 
     def test_T03_login_me_fusha_bosh(self):
-        res = self.client.post("/api/auth/login", {"username": "", "password": ""}, format="json")
+        res = self.client.post(
+            "/api/auth/login",
+            {"username": "", "password": ""},
+            format="json"
+        )
+
         self.assertEqual(res.status_code, 400)
         self.assertEqual(res.data["error"], "VALIDATION_ERROR")
 
     def test_T04_korrieri_i_caktivizuar_nuk_hyn(self):
-        make_user("korrier1", User.Role.COURIER, is_active=False)
-        res = self.client.post("/api/auth/login", {"username": "korrier1", "password": PASSWORD}, format="json")
+        make_user(
+            "korrier1",
+            User.Role.COURIER,
+            is_active=False
+        )
+
+        res = self.client.post(
+            "/api/auth/login",
+            {"username": "korrier1", "password": PASSWORD},
+            format="json"
+        )
+
         self.assertEqual(res.status_code, 401)
 
-    def test_T05_pas_logout_token_nuk_vlen_me(self):
-        token = self.client.post(
-            "/api/auth/login", {"username": "admin", "password": PASSWORD}, format="json"
-        ).data["token"]
-        self.client.credentials(HTTP_AUTHORIZATION="Token " + token)
-        self.assertEqual(self.client.post("/api/auth/logout").status_code, 200)
-        res = self.client.get("/api/auth/me")
-        self.assertEqual(res.status_code, 401)
+    def test_T05_pas_logout_sesioni_nuk_vlen_me(self):
+        login = self.client.post(
+            "/api/auth/login",
+            {"username": "admin", "password": PASSWORD},
+            format="json"
+        )
+
+        session_key = login.cookies[
+            settings.SESSION_COOKIE_NAME
+        ].value
+
+        self.assertEqual(
+            self.client.post("/api/auth/logout").status_code, 200
+        )
+
+        self.assertFalse(
+            Session.objects.filter(session_key=session_key).exists()
+        )
+
+        # Kontrollon se sesioni i vjeter nuk mund te riperdoret
+        old_client = APIClient()
+        old_client.cookies[settings.SESSION_COOKIE_NAME] = session_key
+
+        res = old_client.get("/api/auth/me")
+
+        self.assertEqual(res.status_code, 403)
         self.assertEqual(res.data["error"], "NOT_AUTHENTICATED")
 
-    def test_T06_endpoint_i_mbrojtur_pa_token(self):
+    def test_T06_endpoint_i_mbrojtur_pa_sesion(self):
         res = self.client.get("/api/shipments")
-        self.assertEqual(res.status_code, 401)
+
+        self.assertEqual(res.status_code, 403)
         self.assertEqual(res.data["success"], False)
+        self.assertEqual(res.data["error"], "NOT_AUTHENTICATED")
 
     def test_T14_shume_prova_login_bllokohen(self):
         for _ in range(10):
-            self.client.post("/api/auth/login", {"username": "admin", "password": "gabim"}, format="json")
-        res = self.client.post("/api/auth/login", {"username": "admin", "password": PASSWORD}, format="json")
+            self.client.post(
+                "/api/auth/login",
+                {"username": "admin", "password": "gabim"},
+                format="json"
+            )
+
+        res = self.client.post(
+            "/api/auth/login",
+            {"username": "admin", "password": PASSWORD},
+            format="json"
+        )
+
         self.assertEqual(res.status_code, 429)
         self.assertEqual(res.data["error"], "TOO_MANY_ATTEMPTS")
 
     def test_T07_password_ruhet_i_hashuar(self):
         stored = User.objects.get(username="admin").password
+
         self.assertNotEqual(stored, PASSWORD)
         self.assertTrue(stored.startswith("pbkdf2_sha256$"))
 
+    # TESTET E REJA TE SIGURISE
+
+    def test_sesioni_i_skaduar_refuzohet(self):
+        login = self.client.post(
+            "/api/auth/login",
+            {"username": "admin", "password": PASSWORD},
+            format="json"
+        )
+
+        session_key = login.cookies[
+            settings.SESSION_COOKIE_NAME
+        ].value
+
+        Session.objects.filter(session_key=session_key).update(
+            expire_date=timezone.now() - timedelta(seconds=1)
+        )
+
+        res = self.client.get("/api/auth/me")
+
+        self.assertEqual(res.status_code, 403)
+        self.assertEqual(res.data["error"], "NOT_AUTHENTICATED")
+
+    def test_login_pa_csrf_refuzohet(self):
+        client = APIClient(enforce_csrf_checks=True)
+
+        res = client.post(
+            "/api/auth/login",
+            {"username": "admin", "password": PASSWORD},
+            format="json"
+        )
+
+        self.assertEqual(res.status_code, 403)
+
+    def test_login_dhe_logout_me_csrf(self):
+        client = APIClient(enforce_csrf_checks=True)
+
+        client.get("/login")
+
+        csrf = client.cookies[settings.CSRF_COOKIE_NAME].value
+
+        res = client.post(
+            "/api/auth/login",
+            {"username": "admin", "password": PASSWORD},
+            format="json",
+            HTTP_X_CSRFTOKEN=csrf
+        )
+
+        self.assertEqual(res.status_code, 200)
+
+        # Logout pa CSRF duhet te refuzohet
+        res = client.post("/api/auth/logout")
+        self.assertEqual(res.status_code, 403)
+
+        csrf = client.cookies[settings.CSRF_COOKIE_NAME].value
+
+        res = client.post(
+            "/api/auth/logout",
+            HTTP_X_CSRFTOKEN=csrf
+        )
+
+        self.assertEqual(res.status_code, 200)
+
+    def test_token_i_vjeter_refuzohet(self):
+        token = Token.objects.create(user=self.admin)
+
+        client = APIClient()
+        client.credentials(
+            HTTP_AUTHORIZATION="Token " + token.key
+        )
+
+        res = client.get("/api/auth/me")
+
+        self.assertEqual(res.status_code, 403)
+
 
 class CourierManagementTests(APITestCase):
+
     def setUp(self):
         self.admin = make_user("admin", User.Role.ADMIN)
-        self.courier = make_user("korrier1", User.Role.COURIER, first_name="Arben", last_name="Gashi")
+
+        self.courier = make_user(
+            "korrier1",
+            User.Role.COURIER,
+            first_name="Arben",
+            last_name="Gashi"
+        )
+
         self.client.force_authenticate(self.admin)
 
     def new_courier(self, **changes):
-        data = {"username": "korrier9", "first_name": "Blerta", "last_name": "Krasniqi",
-                "email": "blerta@test.local", "phone": "+38344111222", "password": "Sekret123!"}
+        data = {
+            "username": "korrier9",
+            "first_name": "Blerta",
+            "last_name": "Krasniqi",
+            "email": "blerta@test.local",
+            "phone": "+38344111222",
+            "password": "Sekret123!"
+        }
+
         data.update(changes)
-        return self.client.post("/api/couriers", data, format="json")
+
+        return self.client.post(
+            "/api/couriers", data, format="json"
+        )
 
     def test_T08_admini_krijon_korrier(self):
         res = self.new_courier()
+
         self.assertEqual(res.status_code, 201)
+
         user = User.objects.get(username="korrier9")
-        self.assertEqual(user.role, User.Role.COURIER)  # roli nuk vjen nga klienti
+
+        self.assertEqual(user.role, User.Role.COURIER)
         self.assertTrue(user.check_password("Sekret123!"))
         self.assertNotIn("password", res.data)
 
     def test_T09_username_ekzistues_refuzohet(self):
         res = self.new_courier(username="korrier1")
+
         self.assertEqual(res.status_code, 400)
         self.assertIn("username", res.data["details"])
 
     def test_T10_password_me_i_shkurter_se_8_refuzohet(self):
         res = self.new_courier(password="123")
+
         self.assertEqual(res.status_code, 400)
         self.assertIn("password", res.data["details"])
 
     def test_T11_roli_nuk_mund_te_ndryshohet_nga_klienti(self):
-        res = self.client.patch(f"/api/couriers/{self.courier.id}", {"role": "ADMIN"}, format="json")
+        res = self.client.patch(
+            f"/api/couriers/{self.courier.id}",
+            {"role": "ADMIN"},
+            format="json"
+        )
+
         self.assertEqual(res.status_code, 200)
+
         self.courier.refresh_from_db()
+
         self.assertEqual(self.courier.role, User.Role.COURIER)
 
     def test_T12_korrieri_nuk_menaxhon_korrieret(self):
         self.client.force_authenticate(self.courier)
-        self.assertEqual(self.client.get("/api/couriers").status_code, 403)
+
+        self.assertEqual(
+            self.client.get("/api/couriers").status_code, 403
+        )
+
         self.assertEqual(self.new_courier().status_code, 403)
 
     def test_T13_admini_caktivizon_korrierin(self):
-        res = self.client.patch(f"/api/couriers/{self.courier.id}", {"is_active": False}, format="json")
+        res = self.client.patch(
+            f"/api/couriers/{self.courier.id}",
+            {"is_active": False},
+            format="json"
+        )
+
         self.assertEqual(res.status_code, 200)
+
         self.courier.refresh_from_db()
+
         self.assertFalse(self.courier.is_active)

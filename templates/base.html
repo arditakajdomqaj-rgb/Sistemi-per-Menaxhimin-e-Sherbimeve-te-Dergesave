@@ -27,6 +27,9 @@
 {% endblock %}
 
   <script src="{% static 'vendor/bootstrap/bootstrap.bundle.min.js' %}"></script>
+  {% if shipquick_session %}
+  {{ shipquick_session|json_script:"shipquick-session" }}
+  {% endif %}
   <script src="{% static 'js/auth.js' %}"></script>
   <script src="{% static 'js/api.js' %}"></script>
   <script src="{% static 'js/ui.js' %}"></script>

@@ -1,71 +1,99 @@
 /*
- * auth.js - Ruajtja e sesionit ne browser dhe mbrojtja e faqeve.
+ * auth.js - Menaxhimi i sesionit te perdoruesit.
  *
- * Token-i dhe perdoruesi ruhen ne localStorage pas login-it.
- * Auth.require() kontrollon ne fillim te cdo faqeje nese perdoruesi
- * eshte i kyçur dhe ka rolin e duhur. Ky kontroll eshte vetem per
- * pervoje me te mire: siguria e vertete behet ne backend (401/403).
+ * Autentikimi behet permes cookie HttpOnly.
+ * Token-i nuk ruhet me ne localStorage.
  */
+
 const Auth = {
-  TOKEN_KEY: "dergesat_token",
-  USER_KEY: "dergesat_user",
+  session: null,
+  timer: null,
 
-  save(token, user) {
-    localStorage.setItem(this.TOKEN_KEY, token);
-    localStorage.setItem(this.USER_KEY, JSON.stringify(user));
-  },
-
-  getToken() {
+  init() {
+    // Largon te dhenat e autentikimit te versionit te vjeter
     try {
-      return localStorage.getItem(this.TOKEN_KEY);
+      localStorage.removeItem("dergesat_token");
+      localStorage.removeItem("dergesat_user");
     } catch (e) {
-      return null;
+      /* asgje */
+    }
+
+    const element = document.getElementById("shipquick-session");
+
+    if (element) {
+      this.session = JSON.parse(element.textContent);
+      this.checkExpiry();
     }
   },
 
   getUser() {
-    try {
-      return JSON.parse(localStorage.getItem(this.USER_KEY));
-    } catch (e) {
+    if (!this.session) return null;
+
+    if (Date.now() >= Date.parse(this.session.expires_at)) {
       return null;
     }
+
+    return this.session.user;
+  },
+
+  checkExpiry() {
+    if (!this.session) return;
+
+    const remaining =
+      Date.parse(this.session.expires_at) - Date.now();
+
+    if (remaining <= 0) {
+      this.clear();
+      window.location.replace("/login?expired=1");
+      return;
+    }
+
+    // Ridrejton perdoruesin kur sesioni skadon
+    this.timer = setTimeout(() => {
+      this.checkExpiry();
+    }, remaining);
   },
 
   clear() {
-    try {
-      localStorage.removeItem(this.TOKEN_KEY);
-      localStorage.removeItem(this.USER_KEY);
-    } catch (e) {
-      /* asgje */
-    }
+    clearTimeout(this.timer);
+    this.session = null;
   },
 
-  // Faqja e pare pas login-it, sipas rolit.
   homeFor(user) {
-    return user && user.role === "ADMIN" ? "/dashboard" : "/courier";
+    return user && user.role === "ADMIN"
+      ? "/dashboard"
+      : "/courier";
   },
 
-  // Thirret ne fillim te faqeve te mbrojtura. Kthen perdoruesin ose ridrejton.
   require(roles) {
     const user = this.getUser();
-    if (!this.getToken() || !user) {
-      window.location.href = "/login";
+
+    if (!user) {
+      window.location.replace("/login?expired=1");
       return null;
     }
+
     if (roles && !roles.includes(user.role)) {
-      window.location.href = this.homeFor(user);
+      window.location.replace(this.homeFor(user));
       return null;
     }
+
     return user;
   },
 
   async logout() {
     try {
-      await Api.logout(); // fshin token-in ne databaze
+      await Api.logout();
+
+      this.clear();
+      window.location.replace("/login");
+
     } catch (e) {
-      /* edhe nese deshton, e pastrojme sesionin lokal */
+      if (e.code !== "NOT_AUTHENTICATED") {
+        alert(e.message);
+      }
     }
-    this.clear();
-    window.location.href = "/login";
   },
 };
+
+Auth.init();
