@@ -1,6 +1,6 @@
 /*
  * api.js - Komunikimi me backend-in.
- * Autentikimi, mbrojtja CSRF dhe trajtimi i gabimeve.
+ * Autentikimi, CSRF, faqezimi dhe trajtimi i gabimeve.
  */
 
 const ERROR_MESSAGES = {
@@ -19,8 +19,6 @@ const ERROR_MESSAGES = {
   INVALID_FILTER: "One of the filters has an invalid value.",
   SHIPMENT_LOCKED: "This shipment can no longer be edited because it has been picked up.",
   CANNOT_CANCEL: "Delivered or cancelled shipments cannot be cancelled.",
-
-  // KERKESA 6
   COURIER_HAS_ACTIVE_SHIPMENTS: "This courier has active shipments. Reassign or complete them before deactivation.",
 };
 
@@ -65,7 +63,6 @@ const Api = {
       headers["Content-Type"] = "application/json";
     }
 
-    // Mbrojtja CSRF
     if (!["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase())) {
 
       headers["X-CSRFToken"] = this.getCSRFToken();
@@ -104,7 +101,6 @@ const Api = {
 
       const code = (data && data.error) || "ERROR";
 
-      // Kontrolli i skadimit te sesionit
       if (auth && (
         response.status === 401 ||
         code === "NOT_AUTHENTICATED"
@@ -116,15 +112,11 @@ const Api = {
       }
 
       throw new ApiError(
-
         code,
-
         ERROR_MESSAGES[code] ||
         (data && data.message) ||
         "An unexpected error occurred.",
-
         response.status,
-
         data && data.details
       );
     }
@@ -138,17 +130,11 @@ const Api = {
   login(username, password) {
 
     return this.request("/auth/login", {
-
       method: "POST",
-
-      body: {
-        username,
-        password
-      },
-
+      body: { username, password },
       auth: false
-
     });
+
   },
 
   logout() {
@@ -183,6 +169,7 @@ const Api = {
     return this.request(
       "/shipments" + (query ? "?" + query : "")
     );
+
   },
 
   getShipment(id) {
@@ -194,10 +181,8 @@ const Api = {
   createShipment(data) {
 
     return this.request("/shipments", {
-
       method: "POST",
       body: data
-
     });
 
   },
@@ -205,10 +190,8 @@ const Api = {
   updateShipment(id, data) {
 
     return this.request(`/shipments/${id}`, {
-
       method: "PATCH",
       body: data
-
     });
 
   },
@@ -216,27 +199,17 @@ const Api = {
   cancelShipment(id, note) {
 
     return this.request(`/shipments/${id}`, {
-
       method: "DELETE",
       body: { note }
-
     });
 
   },
 
-
-  // CAKTIMI DHE RICAKTIMI I KORRIERIT
-
   assignCourier(id, courierId) {
 
     return this.request(`/shipments/${id}/assign`, {
-
       method: "PATCH",
-
-      body: {
-        courier_id: courierId
-      }
-
+      body: { courier_id: courierId }
     });
 
   },
@@ -244,14 +217,8 @@ const Api = {
   changeStatus(id, status, note = "") {
 
     return this.request(`/shipments/${id}/status`, {
-
       method: "PATCH",
-
-      body: {
-        status,
-        note
-      }
-
+      body: { status, note }
     });
 
   },
@@ -280,19 +247,43 @@ const Api = {
 
   // MENAXHIMI I KORRIEREVE
 
-  couriers() {
+  couriers(page = 1) {
 
-    return this.request("/couriers");
+    return this.request(`/couriers?page=${page}`);
 
   },
+
+
+  // KERKESA 7 - Leximi i te gjitha faqeve
+
+  async allCouriers() {
+
+    const couriers = [];
+
+    let page = 1;
+
+    while (true) {
+
+      const data = await this.couriers(page);
+
+      couriers.push(...data.results);
+
+      if (!data.next) {
+        break;
+      }
+
+      page++;
+    }
+
+    return couriers;
+  },
+
 
   createCourier(data) {
 
     return this.request("/couriers", {
-
       method: "POST",
       body: data
-
     });
 
   },
@@ -300,10 +291,8 @@ const Api = {
   updateCourier(id, data) {
 
     return this.request(`/couriers/${id}`, {
-
       method: "PATCH",
       body: data
-
     });
 
   },

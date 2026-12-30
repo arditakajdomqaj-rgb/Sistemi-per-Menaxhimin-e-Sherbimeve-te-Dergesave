@@ -24,7 +24,6 @@ from .serializers import CourierCreateSerializer, LoginSerializer, UserSerialize
 
 @method_decorator(csrf_protect, name="dispatch")
 class LoginView(APIView):
-    """Krijon nje sesion te sigurt per perdoruesin."""
 
     permission_classes = [AllowAny]
     authentication_classes = []
@@ -42,7 +41,7 @@ class LoginView(APIView):
                 raise ApiError(
                     "INVALID_CREDENTIALS",
                     "Username ose password i gabuar.",
-                    status.HTTP_401_UNAUTHORIZED,
+                    status.HTTP_401_UNAUTHORIZED
                 )
 
             raise ApiError(
@@ -62,12 +61,11 @@ class LoginView(APIView):
 
         return Response({
             "user": UserSerializer(user).data,
-            "expires_at": expires_at.isoformat(),
+            "expires_at": expires_at.isoformat()
         })
 
 
 class LogoutView(APIView):
-    """Mbyll sesionin e perdoruesit."""
 
     permission_classes = [IsAuthenticated]
 
@@ -82,7 +80,6 @@ class LogoutView(APIView):
 
 
 class MeView(APIView):
-    """Perdoruesi aktual."""
 
     def get(self, request):
 
@@ -92,13 +89,13 @@ class MeView(APIView):
 
 
 class CourierListCreateView(generics.ListCreateAPIView):
-    """Lista dhe krijimi i korriereve."""
 
     permission_classes = [IsAdminRole]
 
+    # KERKESA 7 - Renditje e qendrueshme gjate faqezimit
     queryset = User.objects.filter(
         role=User.Role.COURIER
-    ).order_by("first_name")
+    ).order_by("first_name", "id")
 
     def get_serializer_class(self):
 
@@ -110,7 +107,6 @@ class CourierListCreateView(generics.ListCreateAPIView):
 
 
 class CourierDetailView(generics.RetrieveUpdateAPIView):
-    """Detajet dhe perditesimi i korrierit."""
 
     permission_classes = [IsAdminRole]
     serializer_class = UserSerializer
@@ -126,7 +122,6 @@ class CourierDetailView(generics.RetrieveUpdateAPIView):
 
     def perform_update(self, serializer):
 
-        # Bllokon korrierin gjate perditesimit
         courier = get_object_or_404(
             User.objects.select_for_update(),
             pk=serializer.instance.pk,
@@ -139,6 +134,7 @@ class CourierDetailView(generics.RetrieveUpdateAPIView):
         )
 
         # KERKESA 6 - Ndalon caktivizimin me dergesa aktive
+
         if not new_active and courier.has_active_shipments():
 
             raise ApiError(

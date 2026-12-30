@@ -161,11 +161,11 @@
     try {
 
       const [data, s] = await Promise.all([
-        Api.couriers(),
-        Api.stats()
-      ]);
+  Api.allCouriers(),
+  Api.stats()
+]);
 
-      couriers = data.results;
+couriers = data;
 
       stats = Object.fromEntries(
         s.by_courier.map((c) => [c.id, c])

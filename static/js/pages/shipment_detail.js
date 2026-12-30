@@ -1,6 +1,5 @@
 /*
- * shipment_detail.js - Detajet e dergeses.
- * Mundeson caktimin dhe ricaktimin e korrierit.
+ * shipment_detail.js - Detajet, statuset dhe ricaktimi.
  */
 
 (function () {
@@ -10,22 +9,30 @@
 
   const id = location.pathname.split("/").pop();
   const box = document.getElementById("detail");
+
   const isAdmin = user.role === "ADMIN";
 
   if (!isAdmin) {
+
     const back = document.getElementById("back-link");
+
     back.href = "/courier";
-    back.innerHTML = '<i class="bi bi-arrow-left"></i> Back to my deliveries';
+
+    back.innerHTML =
+      '<i class="bi bi-arrow-left"></i> Back to my deliveries';
+
   }
 
   let shipment = null;
   let couriers = null;
 
   function info(label, value) {
+
     return `<div>
       <div class="info-label">${label}</div>
       <div class="info-value">${value}</div>
     </div>`;
+
   }
 
   function actionsHtml(s) {
@@ -53,7 +60,6 @@
 
     if (isAdmin) {
 
-      // KERKESA 5 - Shfaqja e butonit Reassign
       const isReassign = s.status === "ASSIGNED";
 
       const canAssign =
@@ -64,6 +70,7 @@
 
       admin = `
         ${canAssign ? `
+
           <form id="assign-form" class="mb-3">
 
             <label class="form-label" for="assign-select">
@@ -79,16 +86,17 @@
               <button class="btn btn-primary"
                       type="submit"
                       id="assign-btn">
+
                 ${isReassign ? "Reassign" : "Assign"}
+
               </button>
 
             </div>
 
-            <div class="invalid-feedback d-block"
-                 data-for="courier">
-            </div>
+            <div class="invalid-feedback d-block" data-for="courier"></div>
 
           </form>
+
         ` : ""}
 
         <div class="d-flex flex-wrap gap-2">
@@ -113,7 +121,9 @@
         ""
       ).trim()
     ) {
+
       return '<div class="text-secondary small"><i class="bi bi-lock me-1"></i>This shipment is closed. No further actions are available.</div>';
+
     }
 
     return `
@@ -122,6 +132,7 @@
         : ""
       }
       ${admin}`;
+
   }
 
   function render(s) {
@@ -134,10 +145,13 @@
       <div class="page-header">
 
         <div>
+
           <h1 class="mono text-break" style="font-size:1.4rem">
             ${UI.esc(s.tracking_code)}
           </h1>
+
           <p>Created ${UI.date(s.created_at)}</p>
+
         </div>
 
         ${UI.badge(s.status, true)}
@@ -161,29 +175,26 @@
                 ${info(
                   "Sender",
                   `${UI.esc(s.sender_name)}
-                  <div>
-                    <a href="tel:${UI.esc(s.sender_phone)}"
-                       class="text-secondary">
-                      ${UI.esc(s.sender_phone)}
-                    </a>
-                  </div>`
+                   <div>
+                     <a href="tel:${UI.esc(s.sender_phone)}"
+                        class="text-secondary">
+                       ${UI.esc(s.sender_phone)}
+                     </a>
+                   </div>`
                 )}
 
                 ${info(
                   "Recipient",
                   `${UI.esc(s.receiver_name)}
-                  <div>
-                    <a href="tel:${UI.esc(s.receiver_phone)}"
-                       class="text-secondary">
-                      ${UI.esc(s.receiver_phone)}
-                    </a>
-                  </div>`
+                   <div>
+                     <a href="tel:${UI.esc(s.receiver_phone)}"
+                        class="text-secondary">
+                       ${UI.esc(s.receiver_phone)}
+                     </a>
+                   </div>`
                 )}
 
-                ${info(
-                  "Pickup address",
-                  UI.esc(s.pickup_address)
-                )}
+                ${info("Pickup address", UI.esc(s.pickup_address))}
 
                 ${info(
                   "Delivery address",
@@ -199,10 +210,10 @@
                   "Courier",
                   s.courier_name
                     ? `<div class="d-flex align-items-center gap-2">
-                         <span class="avatar">
-                           ${UI.esc(UI.initials(s.courier_name))}
-                         </span>
-                         ${UI.esc(s.courier_name)}
+                        <span class="avatar">
+                          ${UI.esc(UI.initials(s.courier_name))}
+                        </span>
+                        ${UI.esc(s.courier_name)}
                        </div>`
                     : '<span class="text-secondary">Unassigned</span>'
                 )}
@@ -233,7 +244,10 @@
 
                     <div class="t-meta">
                       ${UI.date(h.changed_at)}
-                      ${h.changed_by ? " · by " + UI.esc(h.changed_by) : ""}
+                      ${h.changed_by
+                        ? " · by " + UI.esc(h.changed_by)
+                        : ""
+                      }
                     </div>
 
                     ${h.note
@@ -282,12 +296,13 @@
 
     try {
 
+      // KERKESA 7 - Lexon korrieret nga te gjitha faqet
+
       couriers = couriers ||
-        (await Api.couriers()).results.filter(
+        (await Api.allCouriers()).filter(
           (c) => c.is_active
         );
 
-      // Largon korrierin aktual nga lista e ricaktimit
       const available = couriers.filter(
         (c) =>
           shipment.status !== "ASSIGNED" ||
@@ -298,20 +313,25 @@
         '<option value="">Select a courier...</option>' +
 
         available.map((c) => `
+
           <option value="${c.id}">
             ${UI.esc(c.first_name)} ${UI.esc(c.last_name)}
           </option>
+
         `).join("");
 
       if (!available.length) {
+
         select.innerHTML =
           '<option value="">No other active couriers available</option>';
+
       }
 
     } catch (err) {
 
       select.innerHTML =
         '<option value="">Could not load couriers</option>';
+
     }
   }
 
@@ -331,6 +351,7 @@
     const cancelBtn = document.getElementById("btn-cancel");
 
     if (cancelBtn) {
+
       cancelBtn.addEventListener("click", () =>
         StatusAction.open(
           shipment,
@@ -343,6 +364,7 @@
     const editBtn = document.getElementById("btn-edit");
 
     if (editBtn) {
+
       editBtn.addEventListener("click", () =>
         ShipmentForm.open({
           shipment,
@@ -405,6 +427,7 @@
           UI.busy(btn, false);
 
           feedback.textContent = err.message;
+
         }
       });
     }
@@ -413,8 +436,11 @@
   function afterChange(message) {
 
     return (updated) => {
+
       render(updated);
+
       UI.toast(message);
+
     };
   }
 
@@ -451,6 +477,7 @@
       } else {
 
         UI.error(card, err, load);
+
       }
     }
   }

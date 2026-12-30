@@ -1,4 +1,4 @@
-"""Testet e autentikimit dhe menaxhimit te korriereve."""
+"""Testet e autentikimit, korriereve dhe faqezimit."""
 
 from datetime import timedelta
 
@@ -167,10 +167,7 @@ class LoginTests(APITestCase):
 
             self.client.post(
                 "/api/auth/login",
-                {
-                    "username": "admin",
-                    "password": "gabim"
-                },
+                {"username": "admin", "password": "gabim"},
                 format="json"
             )
 
@@ -191,7 +188,6 @@ class LoginTests(APITestCase):
 
         self.assertNotEqual(stored, PASSWORD)
         self.assertTrue(stored.startswith("pbkdf2_sha256$"))
-
 
     # KERKESA 2 - SIGURIA E SESIONIT
 
@@ -300,14 +296,12 @@ class CourierManagementTests(APITestCase):
     def new_courier(self, **changes):
 
         data = {
-
             "username": "korrier9",
             "first_name": "Blerta",
             "last_name": "Krasniqi",
             "email": "blerta@test.local",
             "phone": "+38344111222",
             "password": "Sekret123!"
-
         }
 
         data.update(changes)
@@ -434,12 +428,10 @@ class CourierDeactivationTests(APITestCase):
     def test_caktivizimi_me_dergesa_aktive_refuzohet(self):
 
         for status in (
-
             ShipmentStatus.ASSIGNED,
             ShipmentStatus.PICKED_UP,
             ShipmentStatus.IN_TRANSIT,
             ShipmentStatus.FAILED
-
         ):
 
             with self.subTest(status=status):
@@ -484,7 +476,6 @@ class CourierDeactivationTests(APITestCase):
     def test_caktivizimi_me_dergesa_te_perfunduara_lejohet(self):
 
         self.create_shipment(ShipmentStatus.DELIVERED)
-
         self.create_shipment(ShipmentStatus.CANCELLED)
 
         res = self.deactivate()
@@ -494,3 +485,96 @@ class CourierDeactivationTests(APITestCase):
         self.courier.refresh_from_db()
 
         self.assertFalse(self.courier.is_active)
+
+
+# KERKESA 7 - FAQEZIMI I KORRIEREVE
+
+class CourierPaginationTests(APITestCase):
+
+    def test_korrieret_lexohen_ne_te_gjitha_faqet(self):
+
+        admin = make_user(
+            "admin",
+            User.Role.ADMIN
+        )
+
+        self.client.force_authenticate(admin)
+
+        # Krijon 45 korriere testues
+        User.objects.bulk_create([
+            User(
+                username=f"pagination_test_{i}",
+                first_name="Test",
+                last_name="Courier",
+                email=f"pagination_test_{i}@test.local",
+                role=User.Role.COURIER,
+                password="!"
+            )
+            for i in range(1, 46)
+        ])
+
+        ids = []
+
+        # Kontrollon tri faqet e API-se
+        for page, expected_count in [
+            (1, 20),
+            (2, 20),
+            (3, 5)
+        ]:
+
+            res = self.client.get(
+                "/api/couriers",
+                {"page": page}
+            )
+
+            self.assertEqual(res.status_code, 200)
+
+            self.assertEqual(
+                res.data["count"],
+                45
+            )
+
+            self.assertEqual(
+                len(res.data["results"]),
+                expected_count
+            )
+
+            ids.extend(
+                courier["id"]
+                for courier in res.data["results"]
+            )
+
+            if page < 3:
+
+                self.assertIsNotNone(
+                    res.data["next"]
+                )
+
+            else:
+
+                self.assertIsNone(
+                    res.data["next"]
+                )
+
+        # Asnje korrier nuk duhet te mungoje
+
+        self.assertEqual(len(ids), 45)
+
+        # Asnje korrier nuk duhet te perseritet
+
+        self.assertEqual(len(set(ids)), 45)
+
+        # Renditja duhet te jete e qendrueshme
+
+        self.assertEqual(ids, sorted(ids))
+
+        expected_ids = set(
+            User.objects.filter(
+                role=User.Role.COURIER
+            ).values_list("id", flat=True)
+        )
+
+        self.assertEqual(
+            set(ids),
+            expected_ids
+        )
