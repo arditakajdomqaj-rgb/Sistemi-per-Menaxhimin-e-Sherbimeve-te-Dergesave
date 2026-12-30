@@ -11,7 +11,8 @@ import random
 from datetime import timedelta
 from decimal import Decimal
 
-from django.core.management.base import BaseCommand
+from django.conf import settings
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
@@ -89,10 +90,16 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **opts):
+        # Bllokon krijimin e llogarive demo ne production
+        if not settings.DEBUG:
+            raise CommandError("Seed data is not allowed in production.")
+
         if opts["if_empty"] and Shipment.objects.exists():
             self.stdout.write("Databaza ka te dhena; seed_data nuk u ekzekutua.")
             return
-        random.seed(42)  # te njejtat te dhena sa here qe ekzekutohet
+
+        random.seed(42)
+    
         if opts["reset"]:
             Shipment.objects.all().delete()
 
