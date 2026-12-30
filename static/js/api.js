@@ -15,7 +15,7 @@
 const ERROR_MESSAGES = {
   NETWORK_ERROR: "Cannot reach the server. Check your connection and try again.",
   INVALID_CREDENTIALS: "Incorrect username or password.",
-  TOO_MANY_ATTEMPTS: "Too many sign-in attempts. Please wait a minute and try again.",
+  TOO_MANY_ATTEMPTS: "Too many requests. Please wait a minute and try again.",
   NOT_AUTHENTICATED: "Your session has expired. Please sign in again.",
   PERMISSION_DENIED: "You don't have permission to perform this action.",
   NOT_FOUND: "The requested item was not found.",

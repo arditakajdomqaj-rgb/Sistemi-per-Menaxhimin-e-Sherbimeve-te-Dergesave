@@ -1,42 +1,55 @@
-"""Konfigurimi i projektit: Sistem per Menaxhimin e Sherbimeve te Dergesave.
+"""Konfigurimi i projektit: ShipQuick."""
 
-Lokalisht projekti punon pa asnje konfigurim (DEBUG=True, SQLite).
-Ne deployment (Render) vlerat vijne nga variablat e mjedisit: DEBUG=False,
-SECRET_KEY, DATABASE_URL (PostgreSQL) dhe adresa e faqes.
-"""
 import os
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 from django.core.exceptions import ImproperlyConfigured
 
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-# Skedari .env (nese ekziston) lexohet ketu. Variablat e vendosura ne sistem kane perparesi.
+# Leximi i variablave te mjedisit
 ENV_FILE = BASE_DIR / ".env"
+
 if ENV_FILE.exists():
     for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
         line = line.strip()
+
         if line and not line.startswith("#") and "=" in line:
             key, value = line.split("=", 1)
             os.environ.setdefault(key.strip(), value.strip())
 
+
 DEV_SECRET_KEY = "dev-only-insecure-key-change-me"
 
-# Sekretet lexohen nga variablat e mjedisit, asnjehere nuk vendosen ne GitHub.
 SECRET_KEY = os.environ.get("SECRET_KEY", DEV_SECRET_KEY)
-DEBUG = os.environ.get("DEBUG", "True") == "True"
-ALLOWED_HOSTS = os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
 
-# Render e jep vete adresen e faqes (p.sh. shipquick.onrender.com).
+DEBUG = os.environ.get("DEBUG", "True") == "True"
+
+ALLOWED_HOSTS = os.environ.get(
+    "ALLOWED_HOSTS", "localhost,127.0.0.1"
+).split(",")
+
+
+# Konfigurimi i Render
 RENDER_HOST = os.environ.get("RENDER_EXTERNAL_HOSTNAME")
+
 if RENDER_HOST:
     ALLOWED_HOSTS.append(RENDER_HOST)
-CSRF_TRUSTED_ORIGINS = [f"https://{host}" for host in ALLOWED_HOSTS if host not in ("localhost", "127.0.0.1")]
+
+CSRF_TRUSTED_ORIGINS = [
+    f"https://{host}"
+    for host in ALLOWED_HOSTS
+    if host not in ("localhost", "127.0.0.1")
+]
+
 
 if not DEBUG and SECRET_KEY == DEV_SECRET_KEY:
-    # Mbrojtje: aplikacioni nuk niset online me celesin publik te zhvillimit.
-    raise ImproperlyConfigured("Vendosni SECRET_KEY ne variablat e mjedisit kur DEBUG=False.")
+    raise ImproperlyConfigured(
+        "Vendosni SECRET_KEY ne variablat e mjedisit kur DEBUG=False."
+    )
+
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -52,9 +65,9 @@ INSTALLED_APPS = [
     "web",
 ]
 
+
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
-    # WhiteNoise sherben CSS/JS ne production (kur DEBUG=False); hiqet lokalisht me poshte.
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -64,13 +77,18 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
+
 ROOT_URLCONF = "config.urls"
+
 
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
+
         "DIRS": [BASE_DIR / "templates"],
+
         "APP_DIRS": True,
+
         "OPTIONS": {
             "context_processors": [
                 "django.template.context_processors.request",
@@ -81,13 +99,16 @@ TEMPLATES = [
     },
 ]
 
+
 WSGI_APPLICATION = "config.wsgi.application"
 
-# SQLite gjate zhvillimit; PostgreSQL ne deployment, nga DATABASE_URL:
-# postgresql://perdoruesi:password@host:5432/emri_i_databazes
+
+# Databaza SQLite lokalisht dhe PostgreSQL ne production
 DATABASE_URL = os.environ.get("DATABASE_URL")
+
 if DATABASE_URL:
     db = urlparse(DATABASE_URL)
+
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
@@ -99,6 +120,7 @@ if DATABASE_URL:
             "CONN_MAX_AGE": 600,
         }
     }
+
 else:
     DATABASES = {
         "default": {
@@ -107,63 +129,119 @@ else:
         }
     }
 
+
 AUTH_USER_MODEL = "accounts.User"
 
+
+# Validatoret e fjalekalimeve
 AUTH_PASSWORD_VALIDATORS = [
-    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
-    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
-    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
-    {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
+    {
+        "NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"
+    },
+    {
+        "NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"
+    },
+    {
+        "NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"
+    },
+    {
+        "NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"
+    },
 ]
+
 
 LANGUAGE_CODE = "sq"
 TIME_ZONE = "Europe/Belgrade"
+
 USE_I18N = True
 USE_TZ = True
 
+
+# Skedaret statike
 STATIC_URL = "static/"
-STATICFILES_DIRS = [BASE_DIR / "static"]
-STATIC_ROOT = BASE_DIR / "staticfiles"  # collectstatic i mbledh ketu per production
+
+STATICFILES_DIRS = [
+    BASE_DIR / "static"
+]
+
+STATIC_ROOT = BASE_DIR / "staticfiles"
+
 
 if DEBUG:
-    # Lokalisht runserver i sherben vete skedaret statike; WhiteNoise nuk nevojitet.
-    MIDDLEWARE.remove("whitenoise.middleware.WhiteNoiseMiddleware")
+    MIDDLEWARE.remove(
+        "whitenoise.middleware.WhiteNoiseMiddleware"
+    )
+
 else:
     STORAGES = {
-        "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
-        "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
+        "default": {
+            "BACKEND": "django.core.files.storage.FileSystemStorage"
+        },
+
+        "staticfiles": {
+            "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"
+        },
     }
-    # HTTPS: Render e perfundon HTTPS-in dhe e tregon me header-in X-Forwarded-Proto.
-    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+    # Siguria ne production
+    SECURE_PROXY_SSL_HEADER = (
+        "HTTP_X_FORWARDED_PROTO",
+        "https"
+    )
+
     SECURE_SSL_REDIRECT = True
+
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
+
     SECURE_HSTS_SECONDS = 3600
+
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 LOGIN_URL = "/admin/login/"
-# Siguria e sesionit
-SHIPQUICK_SESSION_SECONDS =  30 * 60
+
+
+# KERKESA 2 - Siguria dhe skadimi i sesionit
+
+SHIPQUICK_SESSION_SECONDS = 30 * 60
+
 SESSION_COOKIE_AGE = SHIPQUICK_SESSION_SECONDS
+
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
+
 CSRF_COOKIE_SAMESITE = "Lax"
+
 
 # Django REST Framework
 REST_FRAMEWORK = {
-    # Token per Postman / frontend, Session per faqen e API-se ne browser.
+
+    # Autentikimi permes sesionit te Django-s
     "DEFAULT_AUTHENTICATION_CLASSES": [
-    "rest_framework.authentication.SessionAuthentication",
+        "rest_framework.authentication.SessionAuthentication",
     ],
-    # Si parazgjedhje cdo endpoint kerkon perdorues te kyçur.
+
+    # Endpoint-et kerkojne autentikim si parazgjedhje
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
-    "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
+
+    # Faqezimi
+    "DEFAULT_PAGINATION_CLASS":
+        "rest_framework.pagination.PageNumberPagination",
+
     "PAGE_SIZE": 20,
-    # Login-i lejon 10 prova ne minute nga e njejta adrese; pas kesaj kthen 429.
-    "DEFAULT_THROTTLE_RATES": {"login": "10/min"},
-    # Te gjitha gabimet kthehen ne te njejtin format JSON.
-    "EXCEPTION_HANDLER": "config.exceptions.custom_exception_handler",
+
+    # KERKESA 3 - Kufizimi i kerkesave ne API
+    "DEFAULT_THROTTLE_RATES": {
+        "login": "10/min",
+        "tracking": "20/min",
+    },
+
+    "NUM_PROXIES": int(os.environ.get("NUM_PROXIES", "0")),
+
+    # Trajtimi i gabimeve
+    "EXCEPTION_HANDLER":
+        "config.exceptions.custom_exception_handler",
 }

@@ -1,291 +1,775 @@
-"""Testet e dergesave: krijimi, validimi, rolet, rregullat e statuseve dhe gjurmimi.
+"""Testet e krijimit, validimit, roleve, statuseve dhe gjurmimit."""
 
-Ekzekutimi:  python manage.py test
-Cdo test e ka ID-ne e vet (p.sh. T15), e njejta si ne tabelen e Raportit 4.
-"""
-import re
-
+from django.core.cache import cache
 from rest_framework.test import APITestCase
 
 from accounts.models import User
 
-from .models import ALLOWED_TRANSITIONS, Shipment, ShipmentStatus, StatusHistory
+from .models import (
+    ALLOWED_TRANSITIONS,
+    Shipment,
+    ShipmentStatus,
+    StatusHistory
+)
+
 
 PASSWORD = "Test1234!"
 
 
 def make_user(username, role, **extra):
-    user = User(username=username, email=f"{username}@test.local", role=role, **extra)
+    user = User(
+        username=username,
+        email=f"{username}@test.local",
+        role=role,
+        **extra
+    )
+
     user.set_password(PASSWORD)
     user.save()
+
     return user
 
 
 def shipment_data(**changes):
     data = {
-        "sender_name": "Dafina Shala", "sender_phone": "+38344123456",
-        "receiver_name": "Ilir Morina", "receiver_phone": "+38349654321",
+        "sender_name": "Dafina Shala",
+        "sender_phone": "+38344123456",
+        "receiver_name": "Ilir Morina",
+        "receiver_phone": "+38349654321",
         "pickup_address": "Rr. Agim Ramadani 12, Prishtina",
-        "delivery_address": "Rr. Mbreteresha Teute 5", "city": "Peja",
-        "weight_kg": "2.50", "price": "3.00",
+        "delivery_address": "Rr. Mbreteresha Teute 5",
+        "city": "Peja",
+        "weight_kg": "2.50",
+        "price": "3.00",
     }
+
     data.update(changes)
+
     return data
 
 
 class BaseShipmentTest(APITestCase):
-    """Te dhenat e perbashketa: nje admin, dy korriere dhe nje dergese."""
 
     def setUp(self):
-        self.admin = make_user("admin", User.Role.ADMIN)
-        self.courier = make_user("korrier1", User.Role.COURIER, first_name="Arben", last_name="Gashi")
-        self.other = make_user("korrier2", User.Role.COURIER, first_name="Liridon", last_name="Hoxha")
+        self.admin = make_user(
+            "admin",
+            User.Role.ADMIN
+        )
+
+        self.courier = make_user(
+            "korrier1",
+            User.Role.COURIER,
+            first_name="Arben",
+            last_name="Gashi"
+        )
+
+        self.other = make_user(
+            "korrier2",
+            User.Role.COURIER,
+            first_name="Liridon",
+            last_name="Hoxha"
+        )
+
         self.client.force_authenticate(self.admin)
-        res = self.client.post("/api/shipments", shipment_data(), format="json")
-        self.shipment = Shipment.objects.get(pk=res.data["id"])
+
+        res = self.client.post(
+            "/api/shipments",
+            shipment_data(),
+            format="json"
+        )
+
+        self.shipment = Shipment.objects.get(
+            pk=res.data["id"]
+        )
 
     def as_user(self, user):
         self.client.force_authenticate(user)
 
     def assign(self, shipment=None, courier=None):
         shipment = shipment or self.shipment
+
         self.as_user(self.admin)
+
         return self.client.patch(
-            f"/api/shipments/{shipment.id}/assign", {"courier_id": (courier or self.courier).id}, format="json"
+            f"/api/shipments/{shipment.id}/assign",
+            {"courier_id": (courier or self.courier).id},
+            format="json"
         )
 
     def set_status(self, status, note="", shipment=None, user=None):
+
         self.as_user(user or self.courier)
+
         return self.client.patch(
-            f"/api/shipments/{(shipment or self.shipment).id}/status", {"status": status, "note": note}, format="json"
+            f"/api/shipments/{(shipment or self.shipment).id}/status",
+            {
+                "status": status,
+                "note": note
+            },
+            format="json"
         )
 
 
 class CreateShipmentTests(BaseShipmentTest):
+
     def test_T15_krijimi_i_dergeses(self):
-        res = self.client.post("/api/shipments", shipment_data(), format="json")
+        res = self.client.post(
+            "/api/shipments",
+            shipment_data(),
+            format="json"
+        )
+
         self.assertEqual(res.status_code, 201)
-        self.assertRegex(res.data["tracking_code"], r"^DRG-\d{4}-[0-9A-F]{6}$")
+
+        self.assertRegex(
+            res.data["tracking_code"],
+            r"^DRG-\d{4}-[0-9A-F]{32}$"
+        )
+
         self.assertEqual(res.data["status"], "CREATED")
-        # Historiku fillon me CREATED dhe ruan kush e krijoi.
-        history = StatusHistory.objects.filter(shipment_id=res.data["id"])
-        self.assertEqual([h.status for h in history], ["CREATED"])
+
+        history = StatusHistory.objects.filter(
+            shipment_id=res.data["id"]
+        )
+
+        self.assertEqual(
+            [h.status for h in history],
+            ["CREATED"]
+        )
+
         self.assertEqual(history[0].changed_by, self.admin)
 
     def test_T16_fushat_e_detyrueshme_mungojne(self):
-        res = self.client.post("/api/shipments", {}, format="json")
+        res = self.client.post(
+            "/api/shipments",
+            {},
+            format="json"
+        )
+
         self.assertEqual(res.status_code, 400)
         self.assertEqual(res.data["error"], "VALIDATION_ERROR")
-        for field in ("sender_name", "receiver_phone", "city", "weight_kg", "price"):
+
+        for field in (
+            "sender_name",
+            "receiver_phone",
+            "city",
+            "weight_kg",
+            "price"
+        ):
             self.assertIn(field, res.data["details"])
 
     def test_T17_telefon_i_pavlefshem(self):
-        res = self.client.post("/api/shipments", shipment_data(receiver_phone="abc123"), format="json")
+        res = self.client.post(
+            "/api/shipments",
+            shipment_data(receiver_phone="abc123"),
+            format="json"
+        )
+
         self.assertEqual(res.status_code, 400)
         self.assertIn("receiver_phone", res.data["details"])
 
     def test_T18_pesha_zero_dhe_cmimi_negativ(self):
-        res = self.client.post("/api/shipments", shipment_data(weight_kg="0", price="-1"), format="json")
+        res = self.client.post(
+            "/api/shipments",
+            shipment_data(weight_kg="0", price="-1"),
+            format="json"
+        )
+
         self.assertEqual(res.status_code, 400)
+
         self.assertIn("weight_kg", res.data["details"])
         self.assertIn("price", res.data["details"])
 
     def test_T19_klienti_nuk_mund_te_vendose_statusin_ose_kodin(self):
         res = self.client.post(
-            "/api/shipments", shipment_data(status="DELIVERED", tracking_code="DRG-2026-AAAAAA"), format="json"
+            "/api/shipments",
+            shipment_data(
+                status="DELIVERED",
+                tracking_code="DRG-2026-AAAAAA"
+            ),
+            format="json"
         )
+
         self.assertEqual(res.status_code, 201)
         self.assertEqual(res.data["status"], "CREATED")
-        self.assertNotEqual(res.data["tracking_code"], "DRG-2026-AAAAAA")
+
+        self.assertNotEqual(
+            res.data["tracking_code"],
+            "DRG-2026-AAAAAA"
+        )
 
     def test_T20_korrieri_nuk_krijon_dergesa(self):
+
         self.as_user(self.courier)
-        res = self.client.post("/api/shipments", shipment_data(), format="json")
+
+        res = self.client.post(
+            "/api/shipments",
+            shipment_data(),
+            format="json"
+        )
+
         self.assertEqual(res.status_code, 403)
         self.assertEqual(res.data["error"], "PERMISSION_DENIED")
 
     def test_T21_kodet_e_gjurmimit_jane_unike(self):
-        codes = {Shipment.objects.create(created_by=self.admin, weight_kg=1, price=1).tracking_code
-                 for _ in range(50)}
+
+        codes = {
+            Shipment.objects.create(
+                created_by=self.admin,
+                weight_kg=1,
+                price=1
+            ).tracking_code
+
+            for _ in range(50)
+        }
+
         self.assertEqual(len(codes), 50)
 
 
 class PermissionTests(BaseShipmentTest):
+
     def test_T22_korrieri_sheh_vetem_dergesat_e_veta(self):
+
         self.assign()
-        other_shipment = Shipment.objects.create(created_by=self.admin, weight_kg=1, price=1, courier=self.other,
-                                                 status=ShipmentStatus.ASSIGNED)
+
+        other_shipment = Shipment.objects.create(
+            created_by=self.admin,
+            weight_kg=1,
+            price=1,
+            courier=self.other,
+            status=ShipmentStatus.ASSIGNED
+        )
+
         self.as_user(self.courier)
-        ids = [s["id"] for s in self.client.get("/api/shipments").data["results"]]
+
+        ids = [
+            s["id"]
+            for s in self.client.get("/api/shipments").data["results"]
+        ]
+
         self.assertIn(self.shipment.id, ids)
         self.assertNotIn(other_shipment.id, ids)
 
     def test_T23_korrieri_nuk_hap_dergesen_e_tjetrit(self):
+
         self.assign(courier=self.other)
         self.as_user(self.courier)
-        res = self.client.get(f"/api/shipments/{self.shipment.id}")
+
+        res = self.client.get(
+            f"/api/shipments/{self.shipment.id}"
+        )
+
         self.assertEqual(res.status_code, 403)
 
     def test_T24_korrieri_nuk_ndryshon_statusin_e_dergeses_se_tjetrit(self):
+
         self.assign(courier=self.other)
-        res = self.set_status("PICKED_UP", user=self.courier)
+
+        res = self.set_status(
+            "PICKED_UP",
+            user=self.courier
+        )
+
         self.assertEqual(res.status_code, 403)
+
         self.shipment.refresh_from_db()
-        self.assertEqual(self.shipment.status, ShipmentStatus.ASSIGNED)
+
+        self.assertEqual(
+            self.shipment.status,
+            ShipmentStatus.ASSIGNED
+        )
 
     def test_T25_korrieri_nuk_ndryshon_ose_anulon_dergesen(self):
+
         self.assign()
         self.as_user(self.courier)
+
         self.assertEqual(
-            self.client.patch(f"/api/shipments/{self.shipment.id}", {"price": "0"}, format="json").status_code, 403
+            self.client.patch(
+                f"/api/shipments/{self.shipment.id}",
+                {"price": "0"},
+                format="json"
+            ).status_code,
+            403
         )
-        self.assertEqual(self.client.delete(f"/api/shipments/{self.shipment.id}").status_code, 403)
+
+        self.assertEqual(
+            self.client.delete(
+                f"/api/shipments/{self.shipment.id}"
+            ).status_code,
+            403
+        )
 
     def test_T26_statistikat_vetem_per_adminin(self):
-        self.assertEqual(self.client.get("/api/stats").status_code, 200)
+
+        self.assertEqual(
+            self.client.get("/api/stats").status_code,
+            200
+        )
+
         self.as_user(self.courier)
-        self.assertEqual(self.client.get("/api/stats").status_code, 403)
+
+        self.assertEqual(
+            self.client.get("/api/stats").status_code,
+            403
+        )
 
 
 class StatusFlowTests(BaseShipmentTest):
+
     def test_T27_rrjedha_e_plote_deri_te_dorezimi(self):
+
         self.assertEqual(self.assign().status_code, 200)
-        for status in ("PICKED_UP", "IN_TRANSIT", "DELIVERED"):
+
+        for status in (
+            "PICKED_UP",
+            "IN_TRANSIT",
+            "DELIVERED"
+        ):
             res = self.set_status(status)
+
             self.assertEqual(res.status_code, 200, status)
+
         self.shipment.refresh_from_db()
-        self.assertEqual(self.shipment.status, ShipmentStatus.DELIVERED)
-        statuses = list(self.shipment.history.values_list("status", flat=True))
-        self.assertEqual(statuses, ["CREATED", "ASSIGNED", "PICKED_UP", "IN_TRANSIT", "DELIVERED"])
+
+        self.assertEqual(
+            self.shipment.status,
+            ShipmentStatus.DELIVERED
+        )
+
+        statuses = list(
+            self.shipment.history.values_list(
+                "status", flat=True
+            )
+        )
+
+        self.assertEqual(
+            statuses,
+            [
+                "CREATED",
+                "ASSIGNED",
+                "PICKED_UP",
+                "IN_TRANSIT",
+                "DELIVERED"
+            ]
+        )
 
     def test_T28_kalimi_i_nje_hapi_refuzohet(self):
+
         self.assign()
-        res = self.set_status("DELIVERED")  # ASSIGNED -> DELIVERED pa u marre
+
+        res = self.set_status("DELIVERED")
+
         self.assertEqual(res.status_code, 400)
-        self.assertEqual(res.data["error"], "INVALID_STATUS_TRANSITION")
-        self.assertEqual(self.shipment.history.count(), 2)  # asnje rekord i ri ne historik
+
+        self.assertEqual(
+            res.data["error"],
+            "INVALID_STATUS_TRANSITION"
+        )
+
+        self.assertEqual(self.shipment.history.count(), 2)
 
     def test_T29_failed_pa_arsye_refuzohet(self):
+
         self.assign()
         self.set_status("PICKED_UP")
         self.set_status("IN_TRANSIT")
+
         res = self.set_status("FAILED")
+
         self.assertEqual(res.status_code, 400)
         self.assertEqual(res.data["error"], "NOTE_REQUIRED")
-        res = self.set_status("FAILED", note="Marresi nuk u pergjigj")
+
+        res = self.set_status(
+            "FAILED",
+            note="Marresi nuk u pergjigj"
+        )
+
         self.assertEqual(res.status_code, 200)
 
     def test_T30_korrieri_nuk_anulon_permes_statusit(self):
+
         self.assign()
+
         res = self.set_status("CANCELLED")
+
         self.assertEqual(res.status_code, 400)
         self.assertEqual(res.data["error"], "INVALID_STATUS")
 
     def test_T31_status_qe_nuk_ekziston(self):
+
         self.assign()
+
         res = self.set_status("LOST")
+
         self.assertEqual(res.status_code, 400)
         self.assertEqual(res.data["error"], "INVALID_STATUS")
 
     def test_T32_dergesa_e_dorezuar_nuk_ndryshon_me(self):
+
         self.assign()
-        for status in ("PICKED_UP", "IN_TRANSIT", "DELIVERED"):
+
+        for status in (
+            "PICKED_UP",
+            "IN_TRANSIT",
+            "DELIVERED"
+        ):
             self.set_status(status)
-        self.assertEqual(self.set_status("IN_TRANSIT").status_code, 400)
+
+        self.assertEqual(
+            self.set_status("IN_TRANSIT").status_code,
+            400
+        )
+
         self.as_user(self.admin)
-        res = self.client.delete(f"/api/shipments/{self.shipment.id}")
+
+        res = self.client.delete(
+            f"/api/shipments/{self.shipment.id}"
+        )
+
         self.assertEqual(res.status_code, 409)
         self.assertEqual(res.data["error"], "CANNOT_CANCEL")
 
     def test_T33_tabela_e_rregullave_te_statuseve(self):
-        # Cdo kombinim statusesh kontrollohet kundrejt ALLOWED_TRANSITIONS.
+
         for current in ShipmentStatus.values:
+
             for new in ShipmentStatus.values:
+
                 s = Shipment(status=current)
-                self.assertEqual(s.can_change_to(new), new in ALLOWED_TRANSITIONS[current], f"{current}->{new}")
-        self.assertEqual(ALLOWED_TRANSITIONS[ShipmentStatus.DELIVERED], [])
-        self.assertEqual(ALLOWED_TRANSITIONS[ShipmentStatus.CANCELLED], [])
+
+                self.assertEqual(
+                    s.can_change_to(new),
+                    new in ALLOWED_TRANSITIONS[current],
+                    f"{current}->{new}"
+                )
+
+        self.assertEqual(
+            ALLOWED_TRANSITIONS[ShipmentStatus.DELIVERED],
+            []
+        )
+
+        self.assertEqual(
+            ALLOWED_TRANSITIONS[ShipmentStatus.CANCELLED],
+            []
+        )
 
     def test_T34_next_statuses_perputhet_me_rregullat(self):
-        res = self.client.get(f"/api/shipments/{self.shipment.id}")
-        self.assertEqual(res.data["next_statuses"], ["ASSIGNED", "CANCELLED"])
+
+        res = self.client.get(
+            f"/api/shipments/{self.shipment.id}"
+        )
+
+        self.assertEqual(
+            res.data["next_statuses"],
+            ["ASSIGNED", "CANCELLED"]
+        )
 
 
 class AssignAndEditTests(BaseShipmentTest):
+
     def test_T35_caktimi_te_korrieri_i_caktivizuar(self):
+
         self.courier.is_active = False
         self.courier.save()
+
         res = self.assign()
+
         self.assertEqual(res.status_code, 400)
         self.assertEqual(res.data["error"], "INVALID_COURIER")
 
     def test_T36_caktimi_te_nje_admini(self):
+
         res = self.assign(courier=self.admin)
+
         self.assertEqual(res.status_code, 400)
         self.assertEqual(res.data["error"], "INVALID_COURIER")
 
     def test_T37_ndryshimi_lejohet_para_marrjes(self):
-        res = self.client.patch(f"/api/shipments/{self.shipment.id}", {"price": "4.50"}, format="json")
+
+        res = self.client.patch(
+            f"/api/shipments/{self.shipment.id}",
+            {"price": "4.50"},
+            format="json"
+        )
+
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.data["price"], "4.50")
 
     def test_T38_ndryshimi_bllokohet_pas_marrjes(self):
+
         self.assign()
         self.set_status("PICKED_UP")
         self.as_user(self.admin)
-        res = self.client.patch(f"/api/shipments/{self.shipment.id}", {"price": "9.00"}, format="json")
+
+        res = self.client.patch(
+            f"/api/shipments/{self.shipment.id}",
+            {"price": "9.00"},
+            format="json"
+        )
+
         self.assertEqual(res.status_code, 409)
         self.assertEqual(res.data["error"], "SHIPMENT_LOCKED")
 
     def test_T39_anulimi_ruan_dergesen_dhe_historikun(self):
-        res = self.client.delete(f"/api/shipments/{self.shipment.id}", {"note": "Klienti anuloi"}, format="json")
+
+        res = self.client.delete(
+            f"/api/shipments/{self.shipment.id}",
+            {"note": "Klienti anuloi"},
+            format="json"
+        )
+
         self.assertEqual(res.status_code, 200)
-        self.shipment.refresh_from_db()  # dergesa nuk fshihet nga databaza
-        self.assertEqual(self.shipment.status, ShipmentStatus.CANCELLED)
-        self.assertEqual(self.shipment.history.last().note, "Klienti anuloi")
+
+        self.shipment.refresh_from_db()
+
+        self.assertEqual(
+            self.shipment.status,
+            ShipmentStatus.CANCELLED
+        )
+
+        self.assertEqual(
+            self.shipment.history.last().note,
+            "Klienti anuloi"
+        )
 
 
 class FilterTests(BaseShipmentTest):
+
     def test_T40_filtri_sipas_statusit_dhe_qytetit(self):
-        Shipment.objects.create(created_by=self.admin, weight_kg=1, price=1, city="Prizren")
-        res = self.client.get("/api/shipments", {"city": "peja", "status": "created"})
+
+        Shipment.objects.create(
+            created_by=self.admin,
+            weight_kg=1,
+            price=1,
+            city="Prizren"
+        )
+
+        res = self.client.get(
+            "/api/shipments",
+            {
+                "city": "peja",
+                "status": "created"
+            }
+        )
+
         self.assertEqual(res.data["count"], 1)
-        self.assertEqual(res.data["results"][0]["id"], self.shipment.id)
+
+        self.assertEqual(
+            res.data["results"][0]["id"],
+            self.shipment.id
+        )
 
     def test_T41_filtra_me_vlera_te_gabuara(self):
-        for params in ({"date_from": "12-2026"}, {"courier": "abc"}, {"status": "XYZ"}):
-            res = self.client.get("/api/shipments", params)
+
+        for params in (
+            {"date_from": "12-2026"},
+            {"courier": "abc"},
+            {"status": "XYZ"}
+        ):
+
+            res = self.client.get(
+                "/api/shipments",
+                params
+            )
+
             self.assertEqual(res.status_code, 400, params)
             self.assertEqual(res.data["error"], "INVALID_FILTER")
 
     def test_T42_kerkimi_sipas_kodit(self):
-        res = self.client.get("/api/shipments", {"search": self.shipment.tracking_code.lower()})
+
+        res = self.client.get(
+            "/api/shipments",
+            {
+                "search": self.shipment.tracking_code.lower()
+            }
+        )
+
         self.assertEqual(res.data["count"], 1)
 
 
 class TrackingTests(BaseShipmentTest):
+
+    def setUp(self):
+        super().setUp()
+        cache.clear()
+
     def track(self, code):
-        self.client.force_authenticate(None)  # klienti nuk ka llogari
+
+        self.client.force_authenticate(None)
+
         return self.client.get(f"/api/track/{code}")
 
     def test_T43_gjurmimi_publik_pa_login(self):
+
         res = self.track(self.shipment.tracking_code)
+
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(set(res.data), {"tracking_code", "status", "city", "created_at", "history"})
+
+        self.assertEqual(
+            set(res.data),
+            {
+                "tracking_code",
+                "status",
+                "city",
+                "created_at",
+                "history"
+            }
+        )
 
     def test_T44_kodi_me_shkronja_te_vogla(self):
-        res = self.track(self.shipment.tracking_code.lower())
+
+        res = self.track(
+            self.shipment.tracking_code.lower()
+        )
+
         self.assertEqual(res.status_code, 200)
 
     def test_T45_kod_i_panjohur(self):
+
         res = self.track("DRG-2026-000000")
+
         self.assertEqual(res.status_code, 404)
-        self.assertEqual(res.data["error"], "SHIPMENT_NOT_FOUND")
+
+        self.assertEqual(
+            res.data["error"],
+            "SHIPMENT_NOT_FOUND"
+        )
 
     def test_T46_gjurmimi_nuk_ekspozon_te_dhena_personale(self):
-        # Emrat, telefonat dhe adresat nuk dalin; as emri i korrierit ne historik.
+
         self.assign()
-        body = str(self.track(self.shipment.tracking_code).data)
-        for private in ("Dafina", "Ilir", "+383", "Agim Ramadani", "Mbreteresha", "Arben", "Gashi", "admin"):
+
+        res = self.track(self.shipment.tracking_code)
+
+        body = str(res.data)
+
+        for private in (
+            "Dafina",
+            "Ilir",
+            "+38344123456",
+            "+38349654321",
+            "Agim Ramadani",
+            "Mbreteresha",
+            "Arben",
+            "Gashi",
+            "admin"
+        ):
+
             self.assertNotIn(private, body)
-        self.assertFalse(re.search(r"\d{8,}", body))  # asnje numer telefoni
+
+        for item in res.data["history"]:
+
+            self.assertEqual(
+                set(item),
+                {"status", "note", "changed_at"}
+            )
+
+    # KERKESA 3 - TESTET E REJA
+
+    def test_shenimet_private_nuk_shfaqen_publikisht(self):
+
+        self.assign()
+        self.set_status("PICKED_UP")
+        self.set_status("IN_TRANSIT")
+
+        private_note = "Telefon privat +38344111222"
+
+        res = self.set_status(
+            "FAILED",
+            note=private_note
+        )
+
+        self.assertEqual(res.status_code, 200)
+
+        # Kontrollon ruajtjen e shenimit origjinal
+        self.assertEqual(
+            self.shipment.history.last().note,
+            private_note
+        )
+
+        # Kontrollon privatesine ne gjurmimin publik
+        public_res = self.track(
+            self.shipment.tracking_code
+        )
+
+        self.assertEqual(public_res.status_code, 200)
+
+        self.assertNotIn(
+            private_note,
+            str(public_res.data)
+        )
+
+        self.assertNotIn(
+            "+38344111222",
+            str(public_res.data)
+        )
+
+        self.assertEqual(
+            public_res.data["history"][-1]["note"],
+            "Delivery attempt unsuccessful"
+        )
+
+        # Admini vazhdon ta shohe shenimin privat
+        self.as_user(self.admin)
+
+        internal_res = self.client.get(
+            f"/api/shipments/{self.shipment.id}"
+        )
+
+        self.assertIn(
+            private_note,
+            str(internal_res.data)
+        )
+
+    def test_kodet_e_vjetra_vazhdojne_te_funksionojne(self):
+
+        old_code = "DRG-2026-ABC123"
+
+        Shipment.objects.filter(
+            pk=self.shipment.id
+        ).update(
+            tracking_code=old_code
+        )
+
+        res = self.track(old_code)
+
+        self.assertEqual(res.status_code, 200)
+
+        self.assertEqual(
+            res.data["tracking_code"],
+            old_code
+        )
+
+    def test_kufizimi_i_kerkesave_te_gjurmimit(self):
+
+        # 20 kerkesa lejohen
+        for i in range(20):
+
+            res = self.track(
+                f"DRG-2026-{i:06X}"
+            )
+
+            self.assertEqual(res.status_code, 404)
+
+        # Kerkesa e 21-te bllokohet
+        res = self.track(
+            self.shipment.tracking_code
+        )
+
+        self.assertEqual(res.status_code, 429)
+
+        self.assertEqual(
+            res.data["error"],
+            "TOO_MANY_ATTEMPTS"
+        )
+
+        self.assertIn("Retry-After", res)
+
+        # Kontrollon qe nje IP tjeter nuk bllokohet
+        res = self.client.get(
+            f"/api/track/{self.shipment.tracking_code}",
+            REMOTE_ADDR="198.51.100.20"
+        )
+
+        self.assertEqual(res.status_code, 200)
