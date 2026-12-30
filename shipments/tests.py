@@ -865,3 +865,105 @@ class ConcurrentStatusTests(TransactionTestCase):
             ).count(),
             1
         )
+
+        # KERKESA 5 - Ricaktimi i korrierit
+
+class ReassignmentTests(BaseShipmentTest):
+
+    def test_ricaktimi_i_korrierit_lejohet(self):
+
+        self.assign(courier=self.courier)
+
+        res = self.assign(courier=self.other)
+
+        self.assertEqual(res.status_code, 200)
+
+        self.shipment.refresh_from_db()
+
+        self.assertEqual(
+            self.shipment.courier,
+            self.other
+        )
+
+        self.assertEqual(
+            self.shipment.status,
+            ShipmentStatus.ASSIGNED
+        )
+
+        history = self.shipment.history.last()
+
+        self.assertEqual(
+            history.note,
+            "Reassigned from Arben Gashi to Liridon Hoxha"
+        )
+
+        self.assertEqual(history.changed_by, self.admin)
+
+    def test_ricaktimi_pas_marrjes_refuzohet(self):
+
+        self.assign()
+        self.set_status("PICKED_UP")
+
+        res = self.assign(courier=self.other)
+
+        self.assertEqual(res.status_code, 400)
+
+        self.assertEqual(
+            res.data["error"],
+            "INVALID_STATUS_TRANSITION"
+        )
+
+        self.shipment.refresh_from_db()
+
+        self.assertEqual(
+            self.shipment.courier,
+            self.courier
+        )
+
+    def test_korrieri_i_vjeter_humb_qasjen(self):
+
+        self.assign(courier=self.courier)
+        self.assign(courier=self.other)
+
+        res = self.set_status(
+            "PICKED_UP",
+            user=self.courier
+        )
+
+        self.assertEqual(res.status_code, 403)
+
+        # Korrieri i ri mund ta ndryshoje statusin
+        res = self.set_status(
+            "PICKED_UP",
+            user=self.other
+        )
+
+        self.assertEqual(res.status_code, 200)
+
+    def test_i_njejti_korrier_nuk_krijon_historik_te_dyfishte(self):
+
+        self.assign(courier=self.courier)
+
+        count = self.shipment.history.count()
+
+        res = self.assign(courier=self.courier)
+
+        self.assertEqual(res.status_code, 200)
+
+        self.assertEqual(
+            self.shipment.history.count(),
+            count
+        )
+
+    def test_korrieri_nuk_mund_te_beje_ricaktim(self):
+
+        self.assign()
+        self.as_user(self.courier)
+
+        res = self.client.patch(
+            f"/api/shipments/{self.shipment.id}/assign",
+            {"courier_id": self.other.id},
+            format="json"
+        )
+
+        self.assertEqual(res.status_code, 403)

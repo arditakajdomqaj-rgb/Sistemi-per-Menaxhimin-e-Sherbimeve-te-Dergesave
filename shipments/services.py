@@ -12,7 +12,7 @@ from .models import Shipment, ShipmentStatus, StatusHistory
 
 
 def _lock_shipment(shipment):
-    """Bllokon rekordin gjate transaksionit dhe lexon statusin aktual."""
+    """Bllokon rekordin gjate transaksionit."""
 
     return get_object_or_404(
         Shipment.objects.select_for_update(),
@@ -34,7 +34,6 @@ def _set_status(shipment, new_status, user, note=""):
         update_fields=["status", "courier", "updated_at"]
     )
 
-    # Regjistron ndryshimin ne historik
     StatusHistory.objects.create(
         shipment=shipment,
         status=new_status,
@@ -66,7 +65,7 @@ def create_shipment(data, user):
 
 @transaction.atomic
 def assign_courier(shipment, courier_id, user):
-    """Cakton dergesen duke bllokuar rekordin."""
+    """Cakton ose ricakton korrierin para marrjes se pakos."""
 
     shipment = _lock_shipment(shipment)
 
@@ -82,13 +81,47 @@ def assign_courier(shipment, courier_id, user):
             "Korrieri nuk ekziston ose nuk eshte aktiv."
         )
 
+    # KERKESA 5 - Ricaktimi i korrierit
+
+    if shipment.status == ShipmentStatus.ASSIGNED:
+
+        # Nuk krijon historik te dyfishte per te njejtin korrier
+        if shipment.courier_id == courier.id:
+            return shipment
+
+        old_courier = shipment.courier
+
+        old_name = (
+            old_courier.get_full_name() or old_courier.username
+            if old_courier else "Unassigned"
+        )
+
+        new_name = courier.get_full_name() or courier.username
+
+        shipment.courier = courier
+
+        shipment.save(
+            update_fields=["courier", "updated_at"]
+        )
+
+        # Regjistron ndryshimin pa ndryshuar statusin ASSIGNED
+        StatusHistory.objects.create(
+            shipment=shipment,
+            status=ShipmentStatus.ASSIGNED,
+            note=f"Reassigned from {old_name} to {new_name}",
+            changed_by=user
+        )
+
+        return shipment
+
+    # Caktimi normal i korrierit
     shipment.courier = courier
 
     return _set_status(
         shipment,
         ShipmentStatus.ASSIGNED,
         user,
-        note=f"Assigned to {courier.get_full_name()}"
+        note=f"Assigned to {courier.get_full_name() or courier.username}"
     )
 
 
@@ -98,7 +131,6 @@ def change_status(shipment, new_status, user, note=""):
 
     shipment = _lock_shipment(shipment)
 
-    # Rikontrollon lejen pas bllokimit te rekordit
     if user.role != User.Role.ADMIN:
 
         if (
