@@ -1,17 +1,8 @@
 /*
- * api.js - Sherbimi qe komunikon me backend-in.
- *
- * 1. Autentikimi permes cookie te sesionit.
- * 2. Mbrojtja CSRF.
- * 3. Trajtimi i gabimeve te API-se.
- * 4. Ridrejtimi ne login kur sesioni skadon.
+ * api.js - Komunikimi me backend-in.
+ * Autentikimi, mbrojtja CSRF dhe trajtimi i gabimeve.
  */
 
-/*
- * Mesazhet ne anglisht sipas kodit te gabimit qe kthen backend-i.
- * Backend-i (Raporti 2) kthen gjithmone nje kod te qendrueshem (p.sh. PERMISSION_DENIED);
- * nderfaqja e perkthen ate ne nje mesazh te qarte per perdoruesin.
- */
 const ERROR_MESSAGES = {
   NETWORK_ERROR: "Cannot reach the server. Check your connection and try again.",
   INVALID_CREDENTIALS: "Incorrect username or password.",
@@ -28,22 +19,32 @@ const ERROR_MESSAGES = {
   INVALID_FILTER: "One of the filters has an invalid value.",
   SHIPMENT_LOCKED: "This shipment can no longer be edited because it has been picked up.",
   CANNOT_CANCEL: "Delivered or cancelled shipments cannot be cancelled.",
+
+  // KERKESA 6
+  COURIER_HAS_ACTIVE_SHIPMENTS: "This courier has active shipments. Reassign or complete them before deactivation.",
 };
 
+
 class ApiError extends Error {
+
   constructor(code, message, status, details) {
+
     super(message);
-    this.code = code;        // p.sh. "PERMISSION_DENIED"
-    this.status = status;    // statusi HTTP, 0 nese serveri nuk u arrit
-    this.details = details;  // gabimet sipas fushave (vetem per 400)
+
+    this.code = code;
+    this.status = status;
+    this.details = details;
+
   }
 }
 
+
 const Api = {
+
   BASE: "/api",
 
-    // Lexon cookie per mbrojtjen CSRF
   getCSRFToken() {
+
     const cookie = document.cookie
       .split(";")
       .map(value => value.trim())
@@ -55,54 +56,75 @@ const Api = {
   },
 
   async request(path, { method = "GET", body = null, auth = true } = {}) {
-    const headers = { Accept: "application/json" };
+
+    const headers = {
+      Accept: "application/json"
+    };
 
     if (body !== null) {
       headers["Content-Type"] = "application/json";
     }
 
-    // Mbrojtja CSRF per kerkesat qe ndryshojne te dhena
+    // Mbrojtja CSRF
     if (!["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase())) {
+
       headers["X-CSRFToken"] = this.getCSRFToken();
+
     }
 
     let response;
 
     try {
+
       response = await fetch(this.BASE + path, {
+
         method,
         headers,
         credentials: "same-origin",
-        body: body !== null ? JSON.stringify(body) : null,
+
+        body: body !== null
+          ? JSON.stringify(body)
+          : null,
+
       });
+
     } catch (networkError) {
+
       throw new ApiError(
         "NETWORK_ERROR",
         ERROR_MESSAGES.NETWORK_ERROR,
         0
       );
+
     }
 
     const data = await response.json().catch(() => null);
 
     if (!response.ok) {
+
       const code = (data && data.error) || "ERROR";
 
-      // Ridrejtim kur sesioni ka skaduar
+      // Kontrolli i skadimit te sesionit
       if (auth && (
         response.status === 401 ||
         code === "NOT_AUTHENTICATED"
       )) {
+
         Auth.clear();
+
         window.location.href = "/login?expired=1";
       }
 
       throw new ApiError(
+
         code,
+
         ERROR_MESSAGES[code] ||
         (data && data.message) ||
         "An unexpected error occurred.",
+
         response.status,
+
         data && data.details
       );
     }
@@ -110,57 +132,180 @@ const Api = {
     return data;
   },
 
-  // --- Autentikimi ---
+
+  // AUTENTIKIMI
+
   login(username, password) {
-    return this.request("/auth/login", { method: "POST", body: { username, password }, auth: false });
-  },
-  logout() {
-    return this.request("/auth/logout", { method: "POST" });
-  },
 
-  // --- Dergesat ---
-  listShipments(filters = {}) {
-    const params = new URLSearchParams();
-    Object.entries(filters).forEach(([key, value]) => {
-      if (value !== "" && value !== null && value !== undefined) params.append(key, value);
+    return this.request("/auth/login", {
+
+      method: "POST",
+
+      body: {
+        username,
+        password
+      },
+
+      auth: false
+
     });
-    const query = params.toString();
-    return this.request("/shipments" + (query ? "?" + query : ""));
-  },
-  getShipment(id) {
-    return this.request(`/shipments/${id}`);
-  },
-  createShipment(data) {
-    return this.request("/shipments", { method: "POST", body: data });
-  },
-  updateShipment(id, data) {
-    return this.request(`/shipments/${id}`, { method: "PATCH", body: data });
-  },
-  cancelShipment(id, note) {
-    return this.request(`/shipments/${id}`, { method: "DELETE", body: { note } });
-  },
-  assignCourier(id, courierId) {
-    return this.request(`/shipments/${id}/assign`, { method: "PATCH", body: { courier_id: courierId } });
-  },
-  changeStatus(id, status, note = "") {
-    return this.request(`/shipments/${id}/status`, { method: "PATCH", body: { status, note } });
   },
 
-  // --- Te tjera ---
+  logout() {
+
+    return this.request("/auth/logout", {
+      method: "POST"
+    });
+
+  },
+
+
+  // MENAXHIMI I DERGESAVE
+
+  listShipments(filters = {}) {
+
+    const params = new URLSearchParams();
+
+    Object.entries(filters).forEach(([key, value]) => {
+
+      if (
+        value !== "" &&
+        value !== null &&
+        value !== undefined
+      ) {
+        params.append(key, value);
+      }
+
+    });
+
+    const query = params.toString();
+
+    return this.request(
+      "/shipments" + (query ? "?" + query : "")
+    );
+  },
+
+  getShipment(id) {
+
+    return this.request(`/shipments/${id}`);
+
+  },
+
+  createShipment(data) {
+
+    return this.request("/shipments", {
+
+      method: "POST",
+      body: data
+
+    });
+
+  },
+
+  updateShipment(id, data) {
+
+    return this.request(`/shipments/${id}`, {
+
+      method: "PATCH",
+      body: data
+
+    });
+
+  },
+
+  cancelShipment(id, note) {
+
+    return this.request(`/shipments/${id}`, {
+
+      method: "DELETE",
+      body: { note }
+
+    });
+
+  },
+
+
+  // CAKTIMI DHE RICAKTIMI I KORRIERIT
+
+  assignCourier(id, courierId) {
+
+    return this.request(`/shipments/${id}/assign`, {
+
+      method: "PATCH",
+
+      body: {
+        courier_id: courierId
+      }
+
+    });
+
+  },
+
+  changeStatus(id, status, note = "") {
+
+    return this.request(`/shipments/${id}/status`, {
+
+      method: "PATCH",
+
+      body: {
+        status,
+        note
+      }
+
+    });
+
+  },
+
+
+  // GJURMIMI PUBLIK
+
   track(code) {
-    return this.request(`/track/${encodeURIComponent(code)}`, { auth: false });
+
+    return this.request(
+      `/track/${encodeURIComponent(code)}`,
+      { auth: false }
+    );
+
   },
+
+
+  // STATISTIKAT
+
   stats() {
+
     return this.request("/stats");
+
   },
-  // --- Korrieret (vetem admin) ---
+
+
+  // MENAXHIMI I KORRIEREVE
+
   couriers() {
+
     return this.request("/couriers");
+
   },
+
   createCourier(data) {
-    return this.request("/couriers", { method: "POST", body: data });
+
+    return this.request("/couriers", {
+
+      method: "POST",
+      body: data
+
+    });
+
   },
+
   updateCourier(id, data) {
-    return this.request(`/couriers/${id}`, { method: "PATCH", body: data });
+
+    return this.request(`/couriers/${id}`, {
+
+      method: "PATCH",
+      body: data
+
+    });
+
   },
+
 };

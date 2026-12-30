@@ -10,6 +10,9 @@ from django.utils import timezone
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase, APIClient
 
+from shipments import services
+from shipments.models import Shipment, ShipmentStatus
+
 from .models import User
 
 
@@ -17,21 +20,26 @@ PASSWORD = "Test1234!"
 
 
 def make_user(username, role, **extra):
+
     user = User(
         username=username,
         email=f"{username}@test.local",
         role=role,
         **extra
     )
+
     user.set_password(PASSWORD)
     user.save()
+
     return user
 
 
 class LoginTests(APITestCase):
 
     def setUp(self):
+
         cache.clear()
+
         self.admin = make_user(
             "admin",
             User.Role.ADMIN,
@@ -40,6 +48,7 @@ class LoginTests(APITestCase):
         )
 
     def test_T01_login_me_kredenciale_te_sakta(self):
+
         res = self.client.post(
             "/api/auth/login",
             {"username": "admin", "password": PASSWORD},
@@ -52,17 +61,23 @@ class LoginTests(APITestCase):
         self.assertEqual(res.data["user"]["role"], "ADMIN")
         self.assertNotIn("password", res.data["user"])
 
-        self.assertIn(settings.SESSION_COOKIE_NAME, res.cookies)
+        self.assertIn(
+            settings.SESSION_COOKIE_NAME,
+            res.cookies
+        )
 
         cookie = res.cookies[settings.SESSION_COOKIE_NAME]
+
         self.assertTrue(cookie["httponly"])
         self.assertEqual(cookie["samesite"], "Lax")
 
         self.assertEqual(
-            self.client.get("/api/auth/me").status_code, 200
+            self.client.get("/api/auth/me").status_code,
+            200
         )
 
     def test_T02_login_me_password_te_gabuar(self):
+
         res = self.client.post(
             "/api/auth/login",
             {"username": "admin", "password": "gabim"},
@@ -71,9 +86,14 @@ class LoginTests(APITestCase):
 
         self.assertEqual(res.status_code, 401)
         self.assertEqual(res.data["error"], "INVALID_CREDENTIALS")
-        self.assertNotIn(settings.SESSION_COOKIE_NAME, res.cookies)
+
+        self.assertNotIn(
+            settings.SESSION_COOKIE_NAME,
+            res.cookies
+        )
 
     def test_T03_login_me_fusha_bosh(self):
+
         res = self.client.post(
             "/api/auth/login",
             {"username": "", "password": ""},
@@ -84,6 +104,7 @@ class LoginTests(APITestCase):
         self.assertEqual(res.data["error"], "VALIDATION_ERROR")
 
     def test_T04_korrieri_i_caktivizuar_nuk_hyn(self):
+
         make_user(
             "korrier1",
             User.Role.COURIER,
@@ -99,6 +120,7 @@ class LoginTests(APITestCase):
         self.assertEqual(res.status_code, 401)
 
     def test_T05_pas_logout_sesioni_nuk_vlen_me(self):
+
         login = self.client.post(
             "/api/auth/login",
             {"username": "admin", "password": PASSWORD},
@@ -110,16 +132,21 @@ class LoginTests(APITestCase):
         ].value
 
         self.assertEqual(
-            self.client.post("/api/auth/logout").status_code, 200
+            self.client.post("/api/auth/logout").status_code,
+            200
         )
 
         self.assertFalse(
-            Session.objects.filter(session_key=session_key).exists()
+            Session.objects.filter(
+                session_key=session_key
+            ).exists()
         )
 
-        # Kontrollon se sesioni i vjeter nuk mund te riperdoret
         old_client = APIClient()
-        old_client.cookies[settings.SESSION_COOKIE_NAME] = session_key
+
+        old_client.cookies[
+            settings.SESSION_COOKIE_NAME
+        ] = session_key
 
         res = old_client.get("/api/auth/me")
 
@@ -127,6 +154,7 @@ class LoginTests(APITestCase):
         self.assertEqual(res.data["error"], "NOT_AUTHENTICATED")
 
     def test_T06_endpoint_i_mbrojtur_pa_sesion(self):
+
         res = self.client.get("/api/shipments")
 
         self.assertEqual(res.status_code, 403)
@@ -134,10 +162,15 @@ class LoginTests(APITestCase):
         self.assertEqual(res.data["error"], "NOT_AUTHENTICATED")
 
     def test_T14_shume_prova_login_bllokohen(self):
+
         for _ in range(10):
+
             self.client.post(
                 "/api/auth/login",
-                {"username": "admin", "password": "gabim"},
+                {
+                    "username": "admin",
+                    "password": "gabim"
+                },
                 format="json"
             )
 
@@ -151,14 +184,19 @@ class LoginTests(APITestCase):
         self.assertEqual(res.data["error"], "TOO_MANY_ATTEMPTS")
 
     def test_T07_password_ruhet_i_hashuar(self):
-        stored = User.objects.get(username="admin").password
+
+        stored = User.objects.get(
+            username="admin"
+        ).password
 
         self.assertNotEqual(stored, PASSWORD)
         self.assertTrue(stored.startswith("pbkdf2_sha256$"))
 
-    # TESTET E REJA TE SIGURISE
+
+    # KERKESA 2 - SIGURIA E SESIONIT
 
     def test_sesioni_i_skaduar_refuzohet(self):
+
         login = self.client.post(
             "/api/auth/login",
             {"username": "admin", "password": PASSWORD},
@@ -169,7 +207,9 @@ class LoginTests(APITestCase):
             settings.SESSION_COOKIE_NAME
         ].value
 
-        Session.objects.filter(session_key=session_key).update(
+        Session.objects.filter(
+            session_key=session_key
+        ).update(
             expire_date=timezone.now() - timedelta(seconds=1)
         )
 
@@ -179,6 +219,7 @@ class LoginTests(APITestCase):
         self.assertEqual(res.data["error"], "NOT_AUTHENTICATED")
 
     def test_login_pa_csrf_refuzohet(self):
+
         client = APIClient(enforce_csrf_checks=True)
 
         res = client.post(
@@ -190,11 +231,14 @@ class LoginTests(APITestCase):
         self.assertEqual(res.status_code, 403)
 
     def test_login_dhe_logout_me_csrf(self):
+
         client = APIClient(enforce_csrf_checks=True)
 
         client.get("/login")
 
-        csrf = client.cookies[settings.CSRF_COOKIE_NAME].value
+        csrf = client.cookies[
+            settings.CSRF_COOKIE_NAME
+        ].value
 
         res = client.post(
             "/api/auth/login",
@@ -205,11 +249,13 @@ class LoginTests(APITestCase):
 
         self.assertEqual(res.status_code, 200)
 
-        # Logout pa CSRF duhet te refuzohet
         res = client.post("/api/auth/logout")
+
         self.assertEqual(res.status_code, 403)
 
-        csrf = client.cookies[settings.CSRF_COOKIE_NAME].value
+        csrf = client.cookies[
+            settings.CSRF_COOKIE_NAME
+        ].value
 
         res = client.post(
             "/api/auth/logout",
@@ -219,9 +265,11 @@ class LoginTests(APITestCase):
         self.assertEqual(res.status_code, 200)
 
     def test_token_i_vjeter_refuzohet(self):
+
         token = Token.objects.create(user=self.admin)
 
         client = APIClient()
+
         client.credentials(
             HTTP_AUTHORIZATION="Token " + token.key
         )
@@ -234,7 +282,11 @@ class LoginTests(APITestCase):
 class CourierManagementTests(APITestCase):
 
     def setUp(self):
-        self.admin = make_user("admin", User.Role.ADMIN)
+
+        self.admin = make_user(
+            "admin",
+            User.Role.ADMIN
+        )
 
         self.courier = make_user(
             "korrier1",
@@ -246,22 +298,28 @@ class CourierManagementTests(APITestCase):
         self.client.force_authenticate(self.admin)
 
     def new_courier(self, **changes):
+
         data = {
+
             "username": "korrier9",
             "first_name": "Blerta",
             "last_name": "Krasniqi",
             "email": "blerta@test.local",
             "phone": "+38344111222",
             "password": "Sekret123!"
+
         }
 
         data.update(changes)
 
         return self.client.post(
-            "/api/couriers", data, format="json"
+            "/api/couriers",
+            data,
+            format="json"
         )
 
     def test_T08_admini_krijon_korrier(self):
+
         res = self.new_courier()
 
         self.assertEqual(res.status_code, 201)
@@ -273,18 +331,21 @@ class CourierManagementTests(APITestCase):
         self.assertNotIn("password", res.data)
 
     def test_T09_username_ekzistues_refuzohet(self):
+
         res = self.new_courier(username="korrier1")
 
         self.assertEqual(res.status_code, 400)
         self.assertIn("username", res.data["details"])
 
     def test_T10_password_me_i_shkurter_se_8_refuzohet(self):
+
         res = self.new_courier(password="123")
 
         self.assertEqual(res.status_code, 400)
         self.assertIn("password", res.data["details"])
 
     def test_T11_roli_nuk_mund_te_ndryshohet_nga_klienti(self):
+
         res = self.client.patch(
             f"/api/couriers/{self.courier.id}",
             {"role": "ADMIN"},
@@ -295,23 +356,138 @@ class CourierManagementTests(APITestCase):
 
         self.courier.refresh_from_db()
 
-        self.assertEqual(self.courier.role, User.Role.COURIER)
+        self.assertEqual(
+            self.courier.role,
+            User.Role.COURIER
+        )
 
     def test_T12_korrieri_nuk_menaxhon_korrieret(self):
+
         self.client.force_authenticate(self.courier)
 
         self.assertEqual(
-            self.client.get("/api/couriers").status_code, 403
+            self.client.get("/api/couriers").status_code,
+            403
         )
 
-        self.assertEqual(self.new_courier().status_code, 403)
+        self.assertEqual(
+            self.new_courier().status_code,
+            403
+        )
 
     def test_T13_admini_caktivizon_korrierin(self):
+
         res = self.client.patch(
             f"/api/couriers/{self.courier.id}",
             {"is_active": False},
             format="json"
         )
+
+        self.assertEqual(res.status_code, 200)
+
+        self.courier.refresh_from_db()
+
+        self.assertFalse(self.courier.is_active)
+
+
+# KERKESA 6 - CAKTIVIZIMI I KORRIEREVE
+
+class CourierDeactivationTests(APITestCase):
+
+    def setUp(self):
+
+        self.admin = make_user(
+            "admin",
+            User.Role.ADMIN
+        )
+
+        self.courier = make_user(
+            "korrier1",
+            User.Role.COURIER
+        )
+
+        self.other = make_user(
+            "korrier2",
+            User.Role.COURIER
+        )
+
+        self.client.force_authenticate(self.admin)
+
+    def create_shipment(self, status):
+
+        return Shipment.objects.create(
+            created_by=self.admin,
+            courier=self.courier,
+            weight_kg=2,
+            price=5,
+            status=status
+        )
+
+    def deactivate(self):
+
+        return self.client.patch(
+            f"/api/couriers/{self.courier.id}",
+            {"is_active": False},
+            format="json"
+        )
+
+    def test_caktivizimi_me_dergesa_aktive_refuzohet(self):
+
+        for status in (
+
+            ShipmentStatus.ASSIGNED,
+            ShipmentStatus.PICKED_UP,
+            ShipmentStatus.IN_TRANSIT,
+            ShipmentStatus.FAILED
+
+        ):
+
+            with self.subTest(status=status):
+
+                shipment = self.create_shipment(status)
+
+                res = self.deactivate()
+
+                self.assertEqual(res.status_code, 409)
+
+                self.assertEqual(
+                    res.data["error"],
+                    "COURIER_HAS_ACTIVE_SHIPMENTS"
+                )
+
+                self.courier.refresh_from_db()
+
+                self.assertTrue(self.courier.is_active)
+
+                shipment.delete()
+
+    def test_caktivizimi_pas_transferimit_lejohet(self):
+
+        shipment = self.create_shipment(
+            ShipmentStatus.ASSIGNED
+        )
+
+        services.assign_courier(
+            shipment,
+            self.other.id,
+            self.admin
+        )
+
+        res = self.deactivate()
+
+        self.assertEqual(res.status_code, 200)
+
+        self.courier.refresh_from_db()
+
+        self.assertFalse(self.courier.is_active)
+
+    def test_caktivizimi_me_dergesa_te_perfunduara_lejohet(self):
+
+        self.create_shipment(ShipmentStatus.DELIVERED)
+
+        self.create_shipment(ShipmentStatus.CANCELLED)
+
+        res = self.deactivate()
 
         self.assertEqual(res.status_code, 200)
 

@@ -69,7 +69,7 @@ def assign_courier(shipment, courier_id, user):
 
     shipment = _lock_shipment(shipment)
 
-    courier = User.objects.filter(
+    courier = User.objects.select_for_update().filter(
         id=courier_id,
         role=User.Role.COURIER,
         is_active=True

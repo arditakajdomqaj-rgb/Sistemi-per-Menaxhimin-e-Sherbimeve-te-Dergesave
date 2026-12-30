@@ -3,6 +3,8 @@ from datetime import timedelta
 from django.conf import settings
 from django.contrib.auth import login as django_login
 from django.contrib.auth import logout as django_logout
+from django.db import transaction
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect
@@ -30,10 +32,13 @@ class LoginView(APIView):
     throttle_scope = "login"
 
     def post(self, request):
+
         serializer = LoginSerializer(data=request.data)
 
         if not serializer.is_valid():
+
             if "INVALID_CREDENTIALS" in str(serializer.errors):
+
                 raise ApiError(
                     "INVALID_CREDENTIALS",
                     "Username ose password i gabuar.",
@@ -47,10 +52,8 @@ class LoginView(APIView):
 
         user = serializer.validated_data["user"]
 
-        # Krijon sesionin e perdoruesit
         django_login(request._request, user)
 
-        # Percakton kohen e skadimit te sesionit
         expires_at = timezone.now() + timedelta(
             seconds=settings.SHIPQUICK_SESSION_SECONDS
         )
@@ -69,6 +72,7 @@ class LogoutView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
+
         django_logout(request._request)
 
         return Response({
@@ -78,21 +82,26 @@ class LogoutView(APIView):
 
 
 class MeView(APIView):
-    """GET /api/auth/me - Perdoruesi aktual."""
+    """Perdoruesi aktual."""
 
     def get(self, request):
-        return Response(UserSerializer(request.user).data)
+
+        return Response(
+            UserSerializer(request.user).data
+        )
 
 
 class CourierListCreateView(generics.ListCreateAPIView):
-    """GET/POST /api/couriers (vetem admin)."""
+    """Lista dhe krijimi i korriereve."""
 
     permission_classes = [IsAdminRole]
+
     queryset = User.objects.filter(
         role=User.Role.COURIER
     ).order_by("first_name")
 
     def get_serializer_class(self):
+
         return (
             CourierCreateSerializer
             if self.request.method == "POST"
@@ -101,8 +110,44 @@ class CourierListCreateView(generics.ListCreateAPIView):
 
 
 class CourierDetailView(generics.RetrieveUpdateAPIView):
-    """GET/PATCH /api/couriers/<id> (vetem admin)."""
+    """Detajet dhe perditesimi i korrierit."""
 
     permission_classes = [IsAdminRole]
     serializer_class = UserSerializer
-    queryset = User.objects.filter(role=User.Role.COURIER)
+
+    queryset = User.objects.filter(
+        role=User.Role.COURIER
+    )
+
+    @transaction.atomic
+    def update(self, request, *args, **kwargs):
+
+        return super().update(request, *args, **kwargs)
+
+    def perform_update(self, serializer):
+
+        # Bllokon korrierin gjate perditesimit
+        courier = get_object_or_404(
+            User.objects.select_for_update(),
+            pk=serializer.instance.pk,
+            role=User.Role.COURIER
+        )
+
+        new_active = serializer.validated_data.get(
+            "is_active",
+            courier.is_active
+        )
+
+        # KERKESA 6 - Ndalon caktivizimin me dergesa aktive
+        if not new_active and courier.has_active_shipments():
+
+            raise ApiError(
+                "COURIER_HAS_ACTIVE_SHIPMENTS",
+                "Korrieri ka dergesa aktive. "
+                "Transferoni ose perfundoni dergesat paraprakisht.",
+                status.HTTP_409_CONFLICT
+            )
+
+        serializer.instance = courier
+
+        serializer.save()
