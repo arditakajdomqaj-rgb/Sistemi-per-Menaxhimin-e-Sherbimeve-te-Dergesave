@@ -1141,3 +1141,56 @@ class ShipmentConstraintTests(TestCase):
             self.shipment.history.count(),
             1
         )
+
+        # KERKESA 9 - VALIDIMI I TELEFONAVE TE DERGESAVE
+
+class ShipmentPhoneValidationTests(BaseShipmentTest):
+
+    def test_telefonat_me_me_pak_se_8_shifra_refuzohen(self):
+
+        for field in ("sender_phone", "receiver_phone"):
+
+            with self.subTest(field=field):
+
+                res = self.client.post(
+                    "/api/shipments",
+                    shipment_data(**{
+                        field: "1 2 3 4 5 6 7"
+                    }),
+                    format="json"
+                )
+
+                self.assertEqual(res.status_code, 400)
+
+                self.assertIn(
+                    field,
+                    res.data["details"]
+                )
+
+    def test_telefonat_me_hapesira_pranohen(self):
+
+        res = self.client.post(
+            "/api/shipments",
+            shipment_data(
+                sender_phone="+123 456 789 012 345",
+                receiver_phone="+383 49 123 456"
+            ),
+            format="json"
+        )
+
+        self.assertEqual(res.status_code, 201)
+
+    def test_telefoni_i_pavlefshem_gjate_ndryshimit_refuzohet(self):
+
+        res = self.client.patch(
+            f"/api/shipments/{self.shipment.id}",
+            {"receiver_phone": "1234567890123456"},
+            format="json"
+        )
+
+        self.assertEqual(res.status_code, 400)
+
+        self.assertIn(
+            "receiver_phone",
+            res.data["details"]
+        )

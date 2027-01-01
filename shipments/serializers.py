@@ -1,21 +1,10 @@
 """Serializers: validojne input-in dhe e kthejne modelin ne JSON."""
 
-import re
-
 from rest_framework import serializers
 
+from config.validators import validate_phone_number
+
 from .models import ALLOWED_TRANSITIONS, Shipment, ShipmentStatus, StatusHistory
-
-
-PHONE_RE = re.compile(r"^\+?[0-9 ]{8,15}$")
-
-
-def validate_phone(value):
-    if not PHONE_RE.match(value):
-        raise serializers.ValidationError(
-            "Numri i telefonit nuk eshte i vlefshem (8-15 shifra)."
-        )
-    return value
 
 
 class StatusHistorySerializer(serializers.ModelSerializer):
@@ -39,14 +28,21 @@ class ShipmentSerializer(serializers.ModelSerializer):
         read_only=True
     )
 
-    history = StatusHistorySerializer(many=True, read_only=True)
-
-    sender_phone = serializers.CharField(
-        validators=[validate_phone]
+    history = StatusHistorySerializer(
+        many=True,
+        read_only=True
     )
 
+    # Validon numrin real te shifrave te derguesit
+    sender_phone = serializers.CharField(
+        max_length=20,
+        validators=[validate_phone_number]
+    )
+
+    # Validon numrin real te shifrave te marresit
     receiver_phone = serializers.CharField(
-        validators=[validate_phone]
+        max_length=20,
+        validators=[validate_phone_number]
     )
 
     # Statuset e lejuara per kalimin e dergeses
@@ -82,8 +78,8 @@ class ShipmentListSerializer(ShipmentSerializer):
         fields = [
             "id", "tracking_code", "status",
             "receiver_name", "city",
-            "delivery_address", "weight_kg",
-            "price", "courier", "courier_name",
+            "delivery_address", "weight_kg", "price",
+            "courier", "courier_name",
             "created_at", "receiver_phone",
             "next_statuses",
         ]

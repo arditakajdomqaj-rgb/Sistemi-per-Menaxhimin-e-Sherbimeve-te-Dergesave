@@ -189,6 +189,7 @@ class LoginTests(APITestCase):
         self.assertNotEqual(stored, PASSWORD)
         self.assertTrue(stored.startswith("pbkdf2_sha256$"))
 
+
     # KERKESA 2 - SIGURIA E SESIONIT
 
     def test_sesioni_i_skaduar_refuzohet(self):
@@ -384,6 +385,134 @@ class CourierManagementTests(APITestCase):
         self.assertFalse(self.courier.is_active)
 
 
+    # KERKESA 9 - VALIDIMI I PASSWORD-IT DHE TELEFONIT
+
+    def test_password_et_e_dobeta_refuzohen(self):
+
+        passwords = [
+            "12345678",
+            "password",
+            "korrier9"
+        ]
+
+        for password in passwords:
+
+            with self.subTest(password=password):
+
+                res = self.new_courier(
+                    password=password
+                )
+
+                self.assertEqual(res.status_code, 400)
+
+                self.assertIn(
+                    "password",
+                    res.data["details"]
+                )
+
+                self.assertFalse(
+                    User.objects.filter(
+                        username="korrier9"
+                    ).exists()
+                )
+
+    def test_password_i_forte_dhe_telefoni_me_hapesira_pranohen(self):
+
+        strong_password = "H7!vR2@qL9#x"
+
+        phone = "+123 456 789 012 345"
+
+        res = self.new_courier(
+            password=strong_password,
+            phone=phone
+        )
+
+        self.assertEqual(res.status_code, 201)
+
+        user = User.objects.get(
+            username="korrier9"
+        )
+
+        self.assertTrue(
+            user.check_password(strong_password)
+        )
+
+        self.assertNotEqual(
+            user.password,
+            strong_password
+        )
+
+        self.assertEqual(user.phone, phone)
+        self.assertNotIn("password", res.data)
+
+    def test_numrat_e_pavlefshem_refuzohen(self):
+
+        invalid_phones = [
+            "1234567",
+            "1 2 3 4 5 6 7",
+            "1234567890123456",
+            "044abc123",
+            "++38344123456"
+        ]
+
+        for phone in invalid_phones:
+
+            with self.subTest(phone=phone):
+
+                res = self.new_courier(
+                    phone=phone
+                )
+
+                self.assertEqual(res.status_code, 400)
+
+                self.assertIn(
+                    "phone",
+                    res.data["details"]
+                )
+
+                self.assertFalse(
+                    User.objects.filter(
+                        username="korrier9"
+                    ).exists()
+                )
+
+    def test_telefoni_i_pavlefshem_gjate_ndryshimit_refuzohet(self):
+
+        old_phone = self.courier.phone
+
+        res = self.client.patch(
+            f"/api/couriers/{self.courier.id}",
+            {"phone": "12 34 56"},
+            format="json"
+        )
+
+        self.assertEqual(res.status_code, 400)
+
+        self.assertIn(
+            "phone",
+            res.data["details"]
+        )
+
+        self.courier.refresh_from_db()
+
+        self.assertEqual(
+            self.courier.phone,
+            old_phone
+        )
+
+    def test_telefoni_opsional_lejohet_bosh(self):
+
+        res = self.new_courier(phone="")
+
+        self.assertEqual(res.status_code, 201)
+
+        user = User.objects.get(
+            username="korrier9"
+        )
+
+        self.assertEqual(user.phone, "")
+
+
 # KERKESA 6 - CAKTIVIZIMI I KORRIEREVE
 
 class CourierDeactivationTests(APITestCase):
@@ -476,6 +605,7 @@ class CourierDeactivationTests(APITestCase):
     def test_caktivizimi_me_dergesa_te_perfunduara_lejohet(self):
 
         self.create_shipment(ShipmentStatus.DELIVERED)
+
         self.create_shipment(ShipmentStatus.CANCELLED)
 
         res = self.deactivate()
@@ -501,6 +631,7 @@ class CourierPaginationTests(APITestCase):
         self.client.force_authenticate(admin)
 
         # Krijon 45 korriere testues
+
         User.objects.bulk_create([
             User(
                 username=f"pagination_test_{i}",
@@ -510,12 +641,14 @@ class CourierPaginationTests(APITestCase):
                 role=User.Role.COURIER,
                 password="!"
             )
+
             for i in range(1, 46)
         ])
 
         ids = []
 
         # Kontrollon tri faqet e API-se
+
         for page, expected_count in [
             (1, 20),
             (2, 20),
