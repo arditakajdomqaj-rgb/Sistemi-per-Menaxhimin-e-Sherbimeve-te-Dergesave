@@ -1,11 +1,13 @@
 """Testet e dergesave, statuseve, sigurise dhe konkurrences."""
 
 from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
 from threading import Barrier
 
 from django.core.cache import cache
-from django.db import connections
-from django.test import TransactionTestCase, skipUnlessDBFeature
+from django.db import IntegrityError, connections, transaction
+from django.test import TestCase, TransactionTestCase, skipUnlessDBFeature
+from django.urls import reverse
 
 from rest_framework.test import APITestCase
 
@@ -26,10 +28,8 @@ def make_user(username, role, **extra):
         role=role,
         **extra
     )
-
     user.set_password(PASSWORD)
     user.save()
-
     return user
 
 
@@ -47,7 +47,6 @@ def shipment_data(**changes):
     }
 
     data.update(changes)
-
     return data
 
 
@@ -95,7 +94,6 @@ class BaseShipmentTest(APITestCase):
         )
 
     def set_status(self, status, note="", shipment=None, user=None):
-
         self.as_user(user or self.courier)
 
         return self.client.patch(
@@ -136,7 +134,9 @@ class CreateShipmentTests(BaseShipmentTest):
 
     def test_T16_fushat_e_detyrueshme_mungojne(self):
         res = self.client.post(
-            "/api/shipments", {}, format="json"
+            "/api/shipments",
+            {},
+            format="json"
         )
 
         self.assertEqual(res.status_code, 400)
@@ -287,7 +287,6 @@ class PermissionTests(BaseShipmentTest):
         )
 
     def test_T26_statistikat_vetem_per_adminin(self):
-
         self.assertEqual(
             self.client.get("/api/stats").status_code,
             200
@@ -410,11 +409,8 @@ class StatusFlowTests(BaseShipmentTest):
         self.assertEqual(res.data["error"], "CANNOT_CANCEL")
 
     def test_T33_tabela_e_rregullave_te_statuseve(self):
-
         for current in ShipmentStatus.values:
-
             for new in ShipmentStatus.values:
-
                 s = Shipment(status=current)
 
                 self.assertEqual(
@@ -434,7 +430,6 @@ class StatusFlowTests(BaseShipmentTest):
         )
 
     def test_T34_next_statuses_perputhet_me_rregullat(self):
-
         res = self.client.get(
             f"/api/shipments/{self.shipment.id}"
         )
@@ -511,7 +506,6 @@ class AssignAndEditTests(BaseShipmentTest):
 class FilterTests(BaseShipmentTest):
 
     def test_T40_filtri_sipas_statusit_dhe_qytetit(self):
-
         Shipment.objects.create(
             created_by=self.admin,
             weight_kg=1,
@@ -521,10 +515,7 @@ class FilterTests(BaseShipmentTest):
 
         res = self.client.get(
             "/api/shipments",
-            {
-                "city": "peja",
-                "status": "created"
-            }
+            {"city": "peja", "status": "created"}
         )
 
         self.assertEqual(res.data["count"], 1)
@@ -535,7 +526,6 @@ class FilterTests(BaseShipmentTest):
         )
 
     def test_T41_filtra_me_vlera_te_gabuara(self):
-
         for params in (
             {"date_from": "12-2026"},
             {"courier": "abc"},
@@ -550,7 +540,6 @@ class FilterTests(BaseShipmentTest):
             self.assertEqual(res.data["error"], "INVALID_FILTER")
 
     def test_T42_kerkimi_sipas_kodit(self):
-
         res = self.client.get(
             "/api/shipments",
             {"search": self.shipment.tracking_code.lower()}
@@ -571,7 +560,6 @@ class TrackingTests(BaseShipmentTest):
         return self.client.get(f"/api/track/{code}")
 
     def test_T43_gjurmimi_publik_pa_login(self):
-
         res = self.track(self.shipment.tracking_code)
 
         self.assertEqual(res.status_code, 200)
@@ -588,7 +576,6 @@ class TrackingTests(BaseShipmentTest):
         )
 
     def test_T44_kodi_me_shkronja_te_vogla(self):
-
         res = self.track(
             self.shipment.tracking_code.lower()
         )
@@ -596,7 +583,6 @@ class TrackingTests(BaseShipmentTest):
         self.assertEqual(res.status_code, 200)
 
     def test_T45_kod_i_panjohur(self):
-
         res = self.track("DRG-2026-000000")
 
         self.assertEqual(res.status_code, 404)
@@ -610,7 +596,6 @@ class TrackingTests(BaseShipmentTest):
         self.assign()
 
         res = self.track(self.shipment.tracking_code)
-
         body = str(res.data)
 
         for private in (
@@ -627,7 +612,6 @@ class TrackingTests(BaseShipmentTest):
             self.assertNotIn(private, body)
 
         for item in res.data["history"]:
-
             self.assertEqual(
                 set(item),
                 {"status", "note", "changed_at"}
@@ -659,16 +643,8 @@ class TrackingTests(BaseShipmentTest):
         )
 
         self.assertEqual(public_res.status_code, 200)
-
-        self.assertNotIn(
-            private_note,
-            str(public_res.data)
-        )
-
-        self.assertNotIn(
-            "+38344111222",
-            str(public_res.data)
-        )
+        self.assertNotIn(private_note, str(public_res.data))
+        self.assertNotIn("+38344111222", str(public_res.data))
 
         self.assertEqual(
             public_res.data["history"][-1]["note"],
@@ -684,7 +660,6 @@ class TrackingTests(BaseShipmentTest):
         self.assertIn(private_note, str(internal_res.data))
 
     def test_kodet_e_vjetra_vazhdojne_te_funksionojne(self):
-
         old_code = "DRG-2026-ABC123"
 
         Shipment.objects.filter(
@@ -696,18 +671,11 @@ class TrackingTests(BaseShipmentTest):
         res = self.track(old_code)
 
         self.assertEqual(res.status_code, 200)
-
-        self.assertEqual(
-            res.data["tracking_code"],
-            old_code
-        )
+        self.assertEqual(res.data["tracking_code"], old_code)
 
     def test_kufizimi_i_kerkesave_te_gjurmimit(self):
-
         for i in range(20):
-
             res = self.track(f"DRG-2026-{i:06X}")
-
             self.assertEqual(res.status_code, 404)
 
         res = self.track(self.shipment.tracking_code)
@@ -734,7 +702,6 @@ class TrackingTests(BaseShipmentTest):
 class StaleStatusTests(BaseShipmentTest):
 
     def test_statusi_i_vjeter_nuk_perdoret(self):
-
         self.assign()
 
         first = Shipment.objects.get(
@@ -752,7 +719,6 @@ class StaleStatusTests(BaseShipmentTest):
         )
 
         with self.assertRaises(ApiError) as error:
-
             services.change_status(
                 second,
                 ShipmentStatus.PICKED_UP,
@@ -772,13 +738,12 @@ class StaleStatusTests(BaseShipmentTest):
         )
 
 
-# KERKESA 4 - Testimi i ndryshimeve te njekohesishme
+# KERKESA 4 - Ndryshimet e njekohesishme
 
 class ConcurrentStatusTests(TransactionTestCase):
 
     @skipUnlessDBFeature("has_select_for_update")
     def test_ndryshimi_i_njekohesishem_i_statusit(self):
-
         admin = make_user(
             "admin",
             User.Role.ADMIN
@@ -803,9 +768,7 @@ class ConcurrentStatusTests(TransactionTestCase):
         barrier = Barrier(2, timeout=10)
 
         def change_status(user_id):
-
             try:
-
                 user = User.objects.get(pk=user_id)
 
                 current = Shipment.objects.get(
@@ -823,15 +786,12 @@ class ConcurrentStatusTests(TransactionTestCase):
                 return "SUCCESS"
 
             except ApiError as error:
-
                 return error.error
 
             finally:
-
                 connections.close_all()
 
         with ThreadPoolExecutor(max_workers=2) as executor:
-
             first = executor.submit(
                 change_status,
                 admin.id
@@ -866,12 +826,12 @@ class ConcurrentStatusTests(TransactionTestCase):
             1
         )
 
-        # KERKESA 5 - Ricaktimi i korrierit
+
+# KERKESA 5 - Ricaktimi i korrierit
 
 class ReassignmentTests(BaseShipmentTest):
 
     def test_ricaktimi_i_korrierit_lejohet(self):
-
         self.assign(courier=self.courier)
 
         res = self.assign(courier=self.other)
@@ -900,7 +860,6 @@ class ReassignmentTests(BaseShipmentTest):
         self.assertEqual(history.changed_by, self.admin)
 
     def test_ricaktimi_pas_marrjes_refuzohet(self):
-
         self.assign()
         self.set_status("PICKED_UP")
 
@@ -921,7 +880,6 @@ class ReassignmentTests(BaseShipmentTest):
         )
 
     def test_korrieri_i_vjeter_humb_qasjen(self):
-
         self.assign(courier=self.courier)
         self.assign(courier=self.other)
 
@@ -941,7 +899,6 @@ class ReassignmentTests(BaseShipmentTest):
         self.assertEqual(res.status_code, 200)
 
     def test_i_njejti_korrier_nuk_krijon_historik_te_dyfishte(self):
-
         self.assign(courier=self.courier)
 
         count = self.shipment.history.count()
@@ -956,7 +913,6 @@ class ReassignmentTests(BaseShipmentTest):
         )
 
     def test_korrieri_nuk_mund_te_beje_ricaktim(self):
-
         self.assign()
         self.as_user(self.courier)
 
@@ -967,3 +923,221 @@ class ReassignmentTests(BaseShipmentTest):
         )
 
         self.assertEqual(res.status_code, 403)
+
+
+# KERKESA 8 - Kufizimet e databazes dhe Django Admin
+
+class ShipmentConstraintTests(TestCase):
+
+    def setUp(self):
+        self.admin = make_user(
+            "constraint_admin",
+            User.Role.ADMIN,
+            is_staff=True,
+            is_superuser=True
+        )
+
+        self.courier = make_user(
+            "constraint_courier",
+            User.Role.COURIER
+        )
+
+        self.shipment = Shipment.objects.create(
+            **shipment_data(),
+            created_by=self.admin
+        )
+
+    # Pesha zero dhe negative nuk lejohen
+    def test_invalid_weight_rejected(self):
+        for weight in [Decimal("0"), Decimal("-1")]:
+            with self.subTest(weight=weight):
+                with self.assertRaises(IntegrityError):
+                    with transaction.atomic():
+                        Shipment.objects.filter(
+                            pk=self.shipment.pk
+                        ).update(weight_kg=weight)
+
+    # Cmimi negativ nuk lejohet
+    def test_negative_price_rejected(self):
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                Shipment.objects.filter(
+                    pk=self.shipment.pk
+                ).update(price=Decimal("-5.00"))
+
+    # Statuset aktive kerkojne korrier
+    def test_active_status_requires_courier(self):
+        statuses = [
+            ShipmentStatus.ASSIGNED,
+            ShipmentStatus.PICKED_UP,
+            ShipmentStatus.IN_TRANSIT,
+            ShipmentStatus.FAILED
+        ]
+
+        for shipment_status in statuses:
+            with self.subTest(status=shipment_status):
+                with self.assertRaises(IntegrityError):
+                    with transaction.atomic():
+                        Shipment.objects.filter(
+                            pk=self.shipment.pk
+                        ).update(
+                            status=shipment_status,
+                            courier=None
+                        )
+
+    # Dergesa aktive me korrier lejohet
+    def test_active_shipment_with_courier_allowed(self):
+        Shipment.objects.filter(
+            pk=self.shipment.pk
+        ).update(
+            status=ShipmentStatus.ASSIGNED,
+            courier=self.courier
+        )
+
+        self.shipment.refresh_from_db()
+
+        self.assertEqual(
+            self.shipment.status,
+            ShipmentStatus.ASSIGNED
+        )
+
+        self.assertEqual(
+            self.shipment.courier,
+            self.courier
+        )
+
+    # Dergesa e krijuar dhe statuset perfundimtare
+    # lejohen pa korrier ne nivel te databazes
+    def test_created_shipment_without_courier_allowed(self):
+        self.assertEqual(
+            self.shipment.status,
+            ShipmentStatus.CREATED
+        )
+
+        self.assertIsNone(self.shipment.courier)
+
+        for shipment_status in (
+            ShipmentStatus.DELIVERED,
+            ShipmentStatus.CANCELLED
+        ):
+            with self.subTest(status=shipment_status):
+                Shipment.objects.filter(
+                    pk=self.shipment.pk
+                ).update(
+                    status=shipment_status,
+                    courier=None,
+                    price=Decimal("0.00"),
+                    weight_kg=Decimal("0.01")
+                )
+
+                self.shipment.refresh_from_db()
+
+                self.assertEqual(
+                    self.shipment.status,
+                    shipment_status
+                )
+
+                self.assertIsNone(self.shipment.courier)
+
+    # Historiku mund te shikohet ne Django Admin
+    def test_admin_can_view_shipment_history(self):
+        StatusHistory.objects.create(
+            shipment=self.shipment,
+            status=ShipmentStatus.CREATED,
+            note="Shipment registered",
+            changed_by=self.admin
+        )
+
+        self.client.force_login(self.admin)
+
+        url = reverse(
+            "admin:shipments_shipment_change",
+            args=[self.shipment.pk]
+        )
+
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertContains(
+            response,
+            "Shipment registered"
+        )
+
+        self.assertNotContains(
+            response,
+            'name="_save"'
+        )
+
+    # Django Admin nuk lejon ndryshime manuale
+    def test_admin_cannot_modify_shipment(self):
+        history = StatusHistory.objects.create(
+            shipment=self.shipment,
+            status=ShipmentStatus.CREATED,
+            note="Shipment registered",
+            changed_by=self.admin
+        )
+
+        self.client.force_login(self.admin)
+
+        change_url = reverse(
+            "admin:shipments_shipment_change",
+            args=[self.shipment.pk]
+        )
+
+        delete_url = reverse(
+            "admin:shipments_shipment_delete",
+            args=[self.shipment.pk]
+        )
+
+        add_url = reverse(
+            "admin:shipments_shipment_add"
+        )
+
+        response = self.client.post(
+            change_url,
+            {
+                "status": ShipmentStatus.DELIVERED,
+                "history-TOTAL_FORMS": "1",
+                "history-INITIAL_FORMS": "1",
+                "history-0-id": str(history.pk),
+                "history-0-status": ShipmentStatus.DELIVERED,
+                "history-0-note": "Modified note",
+                "history-0-DELETE": "on"
+            }
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+        self.assertEqual(
+            self.client.post(delete_url).status_code,
+            403
+        )
+
+        self.assertEqual(
+            self.client.get(add_url).status_code,
+            403
+        )
+
+        self.shipment.refresh_from_db()
+        history.refresh_from_db()
+
+        self.assertEqual(
+            self.shipment.status,
+            ShipmentStatus.CREATED
+        )
+
+        self.assertEqual(
+            history.status,
+            ShipmentStatus.CREATED
+        )
+
+        self.assertEqual(
+            history.note,
+            "Shipment registered"
+        )
+
+        self.assertEqual(
+            self.shipment.history.count(),
+            1
+        )

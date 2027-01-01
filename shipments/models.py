@@ -123,6 +123,38 @@ class Shipment(models.Model):
             models.Index(fields=["city"])
         ]
 
+        # Kufizimet ne nivel te databazes
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(
+                    weight_kg__gte=Decimal("0.01")
+                ),
+                name="shipment_weight_positive"
+            ),
+
+            models.CheckConstraint(
+                condition=models.Q(
+                    price__gte=Decimal("0")
+                ),
+                name="shipment_price_non_negative"
+            ),
+
+            models.CheckConstraint(
+                condition=(
+                    ~models.Q(
+                        status__in=[
+                            ShipmentStatus.ASSIGNED,
+                            ShipmentStatus.PICKED_UP,
+                            ShipmentStatus.IN_TRANSIT,
+                            ShipmentStatus.FAILED,
+                        ]
+                    )
+                    | models.Q(courier__isnull=False)
+                ),
+                name="shipment_active_requires_courier"
+            ),
+        ]
+
     def can_change_to(self, new_status):
         return new_status in ALLOWED_TRANSITIONS.get(self.status, [])
 
